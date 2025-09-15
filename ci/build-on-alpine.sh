@@ -19,6 +19,6 @@ cd asapo
 
 cd ..
 
-./install-ghcup.sh
-./build-test-app.sh
+./docker-build/install-ghcup.sh
+./docker-build/build-test-app.sh
 
