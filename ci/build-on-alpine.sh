@@ -10,7 +10,7 @@ apk add curl binutils-gold gcc g++ git gmp gmp-static gmp-dev libc-dev libffi-de
 # Python is still needed for tests and stuff.
 apk add python3
 
-git clone git@gitlab.desy.de:asapo/asapo.git
+git clone https://gitlab.desy.de/asapo/asapo.git
 cp docker-build/build-asapo-alpine.sh asapo/
 cd asapo
 
