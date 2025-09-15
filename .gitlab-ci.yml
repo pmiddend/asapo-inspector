@@ -2,3 +2,7 @@ build-on-alpine:
   image: alpine:3.22
   script:
     - ./ci/build-on-alpine.sh
+  artifacts:
+    paths:
+      - dist-newstyle/build/x86_64-linux/ghc-9.8.4/asapo-inspector-0.1.0.0/x/asapo-inspector/build/asapo-inspector/asapo-inspector
+  
