@@ -14,6 +14,7 @@ import AsapoInspector.Types
     BrickResourceName (InspectorResourceStreamList),
     StreamSelectData (StreamSelectData),
     streamSelectListWidget,
+    streamSelectLogMessage,
     streamSelectOriginalStreams,
     _StreamSelect,
   )
@@ -34,12 +35,14 @@ import Data.Int (Int)
 import Data.List (length)
 import Data.Ord (min)
 import Data.Semigroup (Semigroup ((<>)))
-import Data.Text (pack)
+import Data.String (String)
+import Data.Text (Text, null, pack)
+import Data.Time (FormatTime, defaultTimeLocale, getCurrentTime)
+import Data.Time.Format (formatTime)
 import Data.Vector qualified as V
-import Graphics.Vty (Event (EvKey), Key (KChar, KEsc), blue, bold, brightBlue, brightWhite, white, withForeColor, withStyle)
+import Graphics.Vty (Event (EvKey), Key (KChar, KEsc), blue, brightBlue, white, withForeColor)
 import Graphics.Vty.Attributes (defAttr)
 import Lens.Micro ((^.))
-import Lens.Micro.Mtl (use)
 import Lens.Micro.Pro ((.=))
 import Options.Applicative qualified as Opt
 import System.IO (IO)
@@ -84,7 +87,7 @@ inspectorAttrFocusedListItem :: AttrName
 inspectorAttrFocusedListItem = attrName "focused-list-item"
 
 brickDraw :: AppState -> [InspectorWidget]
-brickDraw (StreamSelect (StreamSelectData streamsWidget streams)) =
+brickDraw (StreamSelect (StreamSelectData streamsWidget streams logMessage)) =
   let renderListItem :: Bool -> StreamInfo -> InspectorWidget
       renderListItem isSelected (StreamInfo {streamInfoName = StreamName streamName}) =
         if isSelected
@@ -92,12 +95,15 @@ brickDraw (StreamSelect (StreamSelectData streamsWidget streams)) =
           else Widgets.txt streamName
    in [ withAttr inspectorAttrHeaderLine (Widgets.txtWrap (pack (show (length streams)) <> " stream(s)"))
           <=> renderList renderListItem True streamsWidget
-          <=> withAttr inspectorAttrFooterLine (Widgets.txtWrap "[r] reload list | [esc] quit")
+          <=> (withAttr inspectorAttrFooterLine (Widgets.txtWrap "[r] reload list | [esc] quit") <+> withAttr inspectorAttrFooterLine (Widgets.txtWrap (if null logMessage then "  " else logMessage)))
       ]
 brickDraw OtherState = []
 
 brickChooseCursor :: AppState -> [CursorLocation BrickResourceName] -> Maybe (CursorLocation BrickResourceName)
 brickChooseCursor _state _locations = Nothing
+
+formatTime' :: (FormatTime t) => String -> t -> Text
+formatTime' formatString timeValue = pack (formatTime defaultTimeLocale formatString timeValue)
 
 brickHandleEvent :: Consumer -> BrickEvent BrickResourceName e -> EventM BrickResourceName AppState ()
 brickHandleEvent _consumer (VtyEvent (EvKey KEsc _)) = halt
@@ -106,6 +112,8 @@ brickHandleEvent consumer (VtyEvent (EvKey (KChar 'r') _)) = do
   case currentState of
     StreamSelect streamSelectData -> do
       streams <- liftIO (getStreamList consumer Nothing FilterAllStreams)
+      currentTime <- liftIO getCurrentTime
+      _StreamSelect . streamSelectLogMessage .= "[" <> formatTime' "%H:%M:%S" currentTime <> "] reloaded"
       let currentList = streamSelectData ^. streamSelectListWidget
           previousIndex :: Maybe Int
           previousIndex = listSelected currentList
@@ -152,6 +160,7 @@ runBrick consumer initialStreams = do
           ( StreamSelectData
               (listWidgetFromStreams initialStreams)
               initialStreams
+              ""
           )
   void (defaultMain app initialState)
 
