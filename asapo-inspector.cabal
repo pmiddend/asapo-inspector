@@ -39,6 +39,7 @@ executable asapo-inspector
                     , microlens
                     , microlens-pro
                     , microlens-th
+                    , microlens-mtl
     hs-source-dirs:   app
     default-language: Haskell2010
     if flag(use-static)
