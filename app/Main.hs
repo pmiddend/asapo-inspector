@@ -1,44 +1,59 @@
 {-# LANGUAGE BlockArguments #-}
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Main (main) where
 
+import Asapo.Consumer (Consumer, FilesystemFlag (WithoutFilesystem), ServerName (ServerName), SourcePath (SourcePath), StreamFilter (FilterAllStreams), getStreamList, withConsumer)
 import Asapo.Producer
-import Control.Applicative (Applicative ((<*>)))
-import Control.Monad (void, when, (=<<))
-import Data.Bits ((.|.))
-import Data.Either (Either (Left, Right))
-import Data.Function (($))
+import AsapoInspector.Types
+  ( AppState (OtherState, StreamSelect),
+    BrickResourceName (InspectorResourceStreamList),
+    StreamSelectData (StreamSelectData),
+    streamSelectListWidget,
+    streamSelectOriginalStreams,
+    _StreamSelect,
+  )
+import Brick (App (App, appAttrMap, appChooseCursor, appDraw, appHandleEvent, appStartEvent), AttrMap, BrickEvent (VtyEvent), CursorLocation, EventM, Widget, halt)
+import Brick.AttrMap (attrMap)
+import Brick.Main (defaultMain)
+import Brick.Types (zoom)
+import Brick.Widgets.Core as Widgets
+import Brick.Widgets.List (GenericList, handleListEvent, list, renderList)
+import Control.Applicative (Applicative ((<*>)), pure)
+import Control.Monad (void, (=<<))
+import Control.Monad.IO.Class (MonadIO (liftIO))
+import Data.Bool (Bool (True))
+import Data.Function (($), (.))
 import Data.Functor ((<$>))
+import Data.List (length)
 import Data.Semigroup (Semigroup ((<>)))
-import Data.Text (Text, pack)
-import Data.Text.Encoding (encodeUtf8)
-import qualified Data.Text.IO as TIO
-import Data.Time.Clock (secondsToNominalDiffTime)
-import Data.Word (Word64)
-import Foreign.C.String (newCString, withCString)
-import qualified Options.Applicative as Opt
+import Data.Text (pack)
+import Data.Vector qualified as V
+import Graphics.Vty (Event (EvKey), Key (KChar, KEsc))
+import Graphics.Vty.Attributes (defAttr)
+import Lens.Micro.Pro ((.=))
+import Options.Applicative qualified as Opt
 import System.IO (IO)
 import Text.Show (Show (show))
-import Prelude ()
-
-hstoken :: Token
-hstoken = Token "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjk1NzE3MTAyMTYsImp0aSI6Ind0ZmlzdGhpcyIsInN1YiI6ImJ0X2FzYXBvX3Rlc3QiLCJFeHRyYUNsYWltcyI6eyJBY2Nlc3NUeXBlcyI6WyJ3cml0ZSIsIndyaXRlcmF3IiwicmVhZCJdfX0.cz6R_kVf4yh7IJD6bJjDdgTaxPN3txudZx9DE6WaTtk"
+import Prelude (Maybe (Nothing))
 
 data Options = Options
-  { optionsMessageId :: Word64,
-    optionsMessageContent :: Text,
-    optionsEndpoint :: Text,
-    optionsStreamName :: Text
+  { server :: ServerName,
+    beamtime :: Beamtime,
+    dataSource :: DataSource,
+    token :: Token
   }
 
 optionsParser :: Opt.Parser Options
 optionsParser =
   Options
-    <$> Opt.option Opt.auto (Opt.long "message-id" <> Opt.help "ID for the message to send (don't re-use, because of duplication messages)")
-    <*> Opt.strOption (Opt.long "message-content" <> Opt.help "what to put into the message")
-    <*> Opt.strOption (Opt.long "endpoint" <> Opt.help "asapo endpoint")
-    <*> Opt.strOption (Opt.long "stream-name")
+    <$> (ServerName <$> Opt.strOption (Opt.long "server" <> Opt.help "asapo server to connect to (usually something on port 8400)"))
+    <*> (Beamtime <$> Opt.strOption (Opt.long "beamtime" <> Opt.help "beamtime to look for streams"))
+    <*> (DataSource <$> Opt.strOption (Opt.long "data-source" <> Opt.help "data source to look for streams"))
+    <*> (Token <$> Opt.strOption (Opt.long "token" <> Opt.help "asapo token to use for authentication"))
 
 main :: IO ()
 main = realMain =<< Opt.execParser opts
@@ -51,39 +66,72 @@ main = realMain =<< Opt.execParser opts
             <> Opt.header "simple-producer - a simple message sender"
         )
 
+type InspectorWidget = Widget BrickResourceName
+
+brickDraw :: AppState -> [InspectorWidget]
+brickDraw (StreamSelect (StreamSelectData streamsWidget streams)) =
+  let renderListItem :: Bool -> StreamInfo -> InspectorWidget
+      renderListItem _isSelected (StreamInfo {streamInfoName = StreamName streamName}) = Widgets.txt streamName
+   in [ Widgets.txt (pack (show (length streams)) <> " stream(s)")
+          <=> renderList renderListItem True streamsWidget
+      ]
+brickDraw OtherState = []
+
+brickChooseCursor :: AppState -> [CursorLocation BrickResourceName] -> Maybe (CursorLocation BrickResourceName)
+brickChooseCursor _state _locations = Nothing
+
+brickHandleEvent :: Consumer -> BrickEvent BrickResourceName e -> EventM BrickResourceName AppState ()
+brickHandleEvent _consumer (VtyEvent (EvKey KEsc _)) = halt
+brickHandleEvent consumer (VtyEvent (EvKey (KChar 'r') _)) = do
+  streams <- liftIO (getStreamList consumer Nothing FilterAllStreams)
+  _StreamSelect . streamSelectOriginalStreams .= streams
+  _StreamSelect . streamSelectListWidget .= listWidgetFromStreams streams
+brickHandleEvent _consumer (VtyEvent e) = zoom (_StreamSelect . streamSelectListWidget) (handleListEvent e)
+brickHandleEvent _consumer _event = pure ()
+
+brickStartEvent :: EventM BrickResourceName AppState ()
+brickStartEvent = pure ()
+
+brickAttrMap :: AppState -> AttrMap
+brickAttrMap _ = attrMap defAttr []
+
+listWidgetFromStreams :: [StreamInfo] -> GenericList BrickResourceName V.Vector StreamInfo
+listWidgetFromStreams streams = list InspectorResourceStreamList (V.fromList streams) 1
+
+runBrick :: Consumer -> [StreamInfo] -> IO ()
+runBrick consumer initialStreams = do
+  let app =
+        App
+          { appDraw = brickDraw,
+            appChooseCursor = brickChooseCursor,
+            appHandleEvent = brickHandleEvent consumer,
+            appStartEvent = brickStartEvent,
+            appAttrMap = brickAttrMap
+          }
+      initialState =
+        StreamSelect
+          ( StreamSelectData
+              (listWidgetFromStreams initialStreams)
+              initialStreams
+          )
+  void (defaultMain app initialState)
+
 realMain :: Options -> IO ()
-realMain (Options messageId messageContent endpoint streamName) = void $
-  withProducer
-    (Endpoint endpoint)
-    (ProcessingThreads 1)
-    TcpHandler
+realMain (Options {server, beamtime, dataSource, token}) = void $
+  withConsumer
+    server
+    (SourcePath "")
+    WithoutFilesystem
     ( SourceCredentials
         { sourceType = RawSource,
-          instanceId = InstanceId "test_instance",
-          pipelineStep = PipelineStep "pipeline_step_1",
-          beamtime = Beamtime "asapo_test",
-          beamline = Beamline "auto",
-          dataSource = DataSource "asapo_source",
-          token = hstoken
+          instanceId = InstanceId "auto",
+          pipelineStep = PipelineStep "ps1",
+          beamtime = beamtime,
+          beamline = Beamline "",
+          dataSource = dataSource,
+          token
         }
     )
-    (secondsToNominalDiffTime 10)
-    \producer -> do
-      TIO.putStrLn "connected, sending data"
-      let responseHandler :: RequestResponse -> IO ()
-          responseHandler requestResponse = TIO.putStrLn $ "in response handler, payload " <> responsePayload requestResponse <> ", error " <> pack (show (responseError requestResponse))
-      void $
-        send
-          producer
-          (MessageId messageId)
-          (FileName $ "raw/" <> streamName <> "/" <> pack (show messageId) <> ".txt")
-          (Metadata "{\"test\": 3.0}")
-          (DatasetSubstream 0)
-          (DatasetSize 0)
-          NoAutoId
-          (encodeUtf8 messageContent)
-          DataAndMetadata
-          FilesystemAndDatabase
-          (StreamName streamName)
-          responseHandler
-      waitRequestsFinished producer (secondsToNominalDiffTime 10)
+    \consumer -> do
+      streams <- getStreamList consumer Nothing FilterAllStreams
+      runBrick consumer streams
