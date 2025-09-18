@@ -7,12 +7,11 @@ module AsapoInspector.Types
     _StreamSelect,
     StreamSelectData (..),
     streamSelectListWidget,
-    streamSelectOriginalStreams,
     streamSelectLogMessage,
   )
 where
 
-import Asapo.Consumer (StreamInfo)
+import Asapo.Consumer (MessageMeta, StreamInfo)
 import Brick.Widgets.List (GenericList)
 import Data.Text (Text)
 import Data.Vector qualified as V
@@ -23,11 +22,18 @@ data BrickResourceName = InspectorResourceStreamList deriving (Eq, Ord, Show)
 
 data StreamSelectData = StreamSelectData
   { _streamSelectListWidget :: GenericList BrickResourceName V.Vector StreamInfo,
-    _streamSelectOriginalStreams :: [StreamInfo],
     _streamSelectLogMessage :: Text
   }
 
 makeLenses ''StreamSelectData
+
+-- data MsgSelectData = MsgSelectData
+--   { _msgSelectListWidget :: GenericList BrickResourceName V.Vector MessageMeta,
+--     _msgSelectOriginalMsgs :: [MessageMeta],
+--     _msgSelectLogMessage :: Text
+--   }
+
+-- makeLenses ''MsgSelectData
 
 data AppState
   = StreamSelect StreamSelectData

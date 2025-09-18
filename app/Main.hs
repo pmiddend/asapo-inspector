@@ -15,7 +15,6 @@ import AsapoInspector.Types
     StreamSelectData (StreamSelectData),
     streamSelectListWidget,
     streamSelectLogMessage,
-    streamSelectOriginalStreams,
     _StreamSelect,
   )
 import Brick (App (App, appAttrMap, appChooseCursor, appDraw, appHandleEvent, appStartEvent), AttrMap, AttrName, BrickEvent (VtyEvent), CursorLocation, EventM, Widget, attrName, get, halt)
@@ -24,7 +23,7 @@ import Brick.Main (defaultMain)
 import Brick.Types (zoom)
 import Brick.Util (bg)
 import Brick.Widgets.Core as Widgets
-import Brick.Widgets.List (GenericList (listSelected), handleListEvent, list, listMoveTo, renderList)
+import Brick.Widgets.List (GenericList (listSelected), handleListEvent, list, listElements, listMoveTo, renderList)
 import Control.Applicative (Applicative ((<*>)), pure)
 import Control.Monad (void, (=<<))
 import Control.Monad.IO.Class (MonadIO (liftIO))
@@ -87,13 +86,13 @@ inspectorAttrFocusedListItem :: AttrName
 inspectorAttrFocusedListItem = attrName "focused-list-item"
 
 brickDraw :: AppState -> [InspectorWidget]
-brickDraw (StreamSelect (StreamSelectData streamsWidget streams logMessage)) =
+brickDraw (StreamSelect (StreamSelectData streamsWidget logMessage)) =
   let renderListItem :: Bool -> StreamInfo -> InspectorWidget
       renderListItem isSelected (StreamInfo {streamInfoName = StreamName streamName}) =
         if isSelected
           then withAttr inspectorAttrFocusedListItem (Widgets.txtWrap streamName)
           else Widgets.txt streamName
-   in [ withAttr inspectorAttrHeaderLine (Widgets.txtWrap (pack (show (length streams)) <> " stream(s)"))
+   in [ withAttr inspectorAttrHeaderLine (Widgets.txtWrap (pack (show (V.length (listElements streamsWidget))) <> " stream(s)"))
           <=> renderList renderListItem True streamsWidget
           <=> (withAttr inspectorAttrFooterLine (Widgets.txtWrap "[r] reload list | [esc] quit") <+> withAttr inspectorAttrFooterLine (Widgets.txtWrap (if null logMessage then "  " else logMessage)))
       ]
@@ -119,7 +118,6 @@ brickHandleEvent consumer (VtyEvent (EvKey (KChar 'r') _)) = do
           previousIndex = listSelected currentList
           newIndex :: Maybe Int
           newIndex = min (length streams) <$> previousIndex
-      _StreamSelect . streamSelectOriginalStreams .= streams
       _StreamSelect
         . streamSelectListWidget
         .= ( case newIndex of
@@ -159,7 +157,6 @@ runBrick consumer initialStreams = do
         StreamSelect
           ( StreamSelectData
               (listWidgetFromStreams initialStreams)
-              initialStreams
               ""
           )
   void (defaultMain app initialState)
