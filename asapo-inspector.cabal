@@ -3,7 +3,7 @@ name:               asapo-inspector
 version:            0.1.0.0
 -- synopsis:
 -- description:
-license:            BSD-3-Clause
+license:            GPL-3.0-or-later
 license-file:       LICENSE
 author:             Philipp Middendorf
 maintainer:         philipp.middendorf@desy.de
