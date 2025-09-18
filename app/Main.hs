@@ -8,14 +8,16 @@
 module Main (main) where
 
 import Asapo.Consumer (Consumer, FilesystemFlag (WithoutFilesystem), MessageMeta (MessageMeta), ServerName (ServerName), SourcePath (SourcePath), StreamFilter (FilterAllStreams), getStreamList, withConsumer, withGroupId)
-import Asapo.Either.Consumer (MessageMeta (MessageMeta, messageMetaId, messageMetaSize), getNextMessageMeta)
+import Asapo.Either.Consumer (MessageMeta (messageMetaId, messageMetaSize), getNextMessageMeta)
 import Asapo.Producer
 import AsapoInspector.Types
   ( AppState (MsgSelect, StreamSelect),
     BrickResourceName (InspectorResourceMsgList, InspectorResourceStreamList),
-    MsgSelectData (MsgSelectData, _msgSelectListWidget, _msgSelectLogMessage),
+    MsgSelectData (MsgSelectData, _msgSelectListWidget, _msgSelectLogMessage, _msgSelectPreviousStream),
     StreamSelectData (StreamSelectData),
     msgSelectListWidget,
+    msgSelectLogMessage,
+    msgSelectPreviousStream,
     streamSelectListWidget,
     streamSelectLogMessage,
     _MsgSelect,
@@ -27,7 +29,7 @@ import Brick.Main (defaultMain)
 import Brick.Types (zoom)
 import Brick.Util (bg)
 import Brick.Widgets.Core as Widgets
-import Brick.Widgets.List (GenericList (listSelected), handleListEvent, list, listElements, listMoveTo, listSelectedElementL, renderList)
+import Brick.Widgets.List (GenericList (listSelected), handleListEvent, list, listElements, listElementsL, listMoveTo, listSelectedElementL, renderList)
 import Control.Applicative (Applicative ((<*>)), pure)
 import Control.Monad (void, (=<<))
 import Control.Monad.IO.Class (MonadIO (liftIO))
@@ -105,16 +107,25 @@ brickDraw (StreamSelect (StreamSelectData streamsWidget logMessage)) =
           <=> renderList renderListItem True streamsWidget
           <=> (withAttr inspectorAttrFooterLine (Widgets.txtWrap "[ret] select | [r] reload list | [esc] quit") <+> withAttr inspectorAttrFooterLine (Widgets.txtWrap (if null logMessage then "  " else logMessage)))
       ]
-brickDraw (MsgSelect (MsgSelectData msgsWidget logMessage)) =
+brickDraw (MsgSelect d) =
   let renderListItem :: Bool -> MessageMeta -> InspectorWidget
       renderListItem isSelected (MessageMeta {messageMetaId = MessageId messageId', messageMetaSize}) =
         let title = toText messageId' <> " (" <> toText messageMetaSize <> " bytes)"
          in if isSelected
               then withAttr inspectorAttrFocusedListItem (Widgets.txtWrap title)
               else Widgets.txt title
-   in [ withAttr inspectorAttrHeaderLine (Widgets.txtWrap (toText (V.length (listElements msgsWidget)) <> " msg(s)"))
-          <=> renderList renderListItem True msgsWidget
-          <=> (withAttr inspectorAttrFooterLine (Widgets.txtWrap "[r] reload list | [esc] quit") <+> withAttr inspectorAttrFooterLine (Widgets.txtWrap (if null logMessage then "  " else logMessage)))
+   in [ withAttr inspectorAttrHeaderLine (Widgets.txtWrap (toText (V.length (d ^. msgSelectListWidget . listElementsL)) <> " msg(s)"))
+          <=> renderList renderListItem True (d ^. msgSelectListWidget)
+          <=> ( withAttr inspectorAttrFooterLine (Widgets.txtWrap "[r] reload list | [esc] quit")
+                  <+> withAttr
+                    inspectorAttrFooterLine
+                    ( Widgets.txtWrap
+                        ( if null (d ^. msgSelectLogMessage)
+                            then "  "
+                            else d ^. msgSelectLogMessage
+                        )
+                    )
+              )
       ]
 
 brickChooseCursor :: AppState -> [CursorLocation BrickResourceName] -> Maybe (CursorLocation BrickResourceName)
@@ -138,7 +149,8 @@ brickHandleEventStreamList consumer (VtyEvent (EvKey KEnter _)) streamSelectData
         ( MsgSelect
             ( MsgSelectData
                 { _msgSelectListWidget = list InspectorResourceMsgList (V.fromList messages) 1,
-                  _msgSelectLogMessage = ""
+                  _msgSelectLogMessage = "",
+                  _msgSelectPreviousStream = streamSelectData
                 }
             )
         )
@@ -161,7 +173,7 @@ brickHandleEventStreamList _consumer (VtyEvent e) _streamSelectData = zoom (_Str
 brickHandleEventStreamList _consumer _event _streamSelectData = pure ()
 
 brickHandleEventMsgList :: Consumer -> BrickEvent BrickResourceName e -> MsgSelectData -> EventM BrickResourceName AppState ()
-brickHandleEventMsgList _consumer (VtyEvent (EvKey KEsc _)) _msgSelectData = halt
+brickHandleEventMsgList _consumer (VtyEvent (EvKey KEsc _)) msgSelectData = put (StreamSelect (msgSelectData ^. msgSelectPreviousStream))
 brickHandleEventMsgList _consumer (VtyEvent e) _msgSelectData = zoom (_MsgSelect . msgSelectListWidget) (handleListEvent e)
 brickHandleEventMsgList _consumer _event _msgSelectData = pure ()
 

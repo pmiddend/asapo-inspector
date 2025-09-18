@@ -12,6 +12,7 @@ module AsapoInspector.Types
     MsgSelectData (..),
     msgSelectListWidget,
     msgSelectLogMessage,
+    msgSelectPreviousStream,
   )
 where
 
@@ -33,21 +34,25 @@ data StreamSelectData = StreamSelectData
   }
 
 streamSelectListWidget :: Lens' StreamSelectData (GenericList BrickResourceName V.Vector StreamInfo)
-streamSelectListWidget = lens _streamSelectListWidget (\s v -> StreamSelectData v (_streamSelectLogMessage s))
+streamSelectListWidget = lens _streamSelectListWidget (\s v -> s {_streamSelectListWidget = v})
 
 streamSelectLogMessage :: Lens' StreamSelectData Text
-streamSelectLogMessage = lens _streamSelectLogMessage (\s v -> StreamSelectData (_streamSelectListWidget s) v)
+streamSelectLogMessage = lens _streamSelectLogMessage (\s v -> s {_streamSelectLogMessage = v})
 
 data MsgSelectData = MsgSelectData
   { _msgSelectListWidget :: GenericList BrickResourceName V.Vector MessageMeta,
-    _msgSelectLogMessage :: Text
+    _msgSelectLogMessage :: Text,
+    _msgSelectPreviousStream :: StreamSelectData
   }
 
 msgSelectListWidget :: Lens' MsgSelectData (GenericList BrickResourceName V.Vector MessageMeta)
-msgSelectListWidget = lens _msgSelectListWidget (\s v -> MsgSelectData v (_msgSelectLogMessage s))
+msgSelectListWidget = lens _msgSelectListWidget (\s v -> s {_msgSelectListWidget = v})
 
 msgSelectLogMessage :: Lens' MsgSelectData Text
-msgSelectLogMessage = lens _msgSelectLogMessage (\s v -> MsgSelectData (_msgSelectListWidget s) v)
+msgSelectLogMessage = lens _msgSelectLogMessage (\s v -> s {_msgSelectLogMessage = v})
+
+msgSelectPreviousStream :: Lens' MsgSelectData StreamSelectData
+msgSelectPreviousStream = lens _msgSelectPreviousStream (\s v -> s {_msgSelectPreviousStream = v})
 
 data AppState
   = StreamSelect StreamSelectData
