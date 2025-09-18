@@ -44,8 +44,14 @@
 
             # Currently, asapo needs git to evaluate the current branch, which
             # doesn't work when you have a tar file as the source.
-            # patches = [ ./remove-git-references.patch ./fix-kDefaultIngestMode.patch ];
-            patches = [ ./remove-git-references.patch ./fix-gcc-14.patch ];
+            patches = [ ./remove-git.patch ];
+
+            # The bundled rapidjson doesn't compile with gcc-14 and higher.
+            postPatch = ''
+              rm -r 3d_party/rapidjson/include/rapidjson
+              cp -R ${rapidjson}/include 3d_party/rapidjson
+            '';
+
           };
 
           asapo-overlay = final: prev: {
