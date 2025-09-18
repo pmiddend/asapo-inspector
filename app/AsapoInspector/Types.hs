@@ -1,13 +1,16 @@
 {-# LANGUAGE ImportQualifiedPost #-}
-{-# LANGUAGE TemplateHaskell #-}
+{-# LANGUAGE LambdaCase #-}
 
 module AsapoInspector.Types
-  ( BrickResourceName (InspectorResourceStreamList),
+  ( BrickResourceName (..),
     AppState (..),
     _StreamSelect,
     StreamSelectData (..),
     streamSelectListWidget,
     streamSelectLogMessage,
+    MsgSelectData (..),
+    msgSelectListWidget,
+    msgSelectLogMessage,
   )
 where
 
@@ -15,28 +18,48 @@ import Asapo.Consumer (MessageMeta, StreamInfo)
 import Brick.Widgets.List (GenericList)
 import Data.Text (Text)
 import Data.Vector qualified as V
-import Lens.Micro.Pro.TH (makePrisms)
-import Lens.Micro.TH (makeLenses)
+import Lens.Micro (Lens', lens)
+import Lens.Micro.Pro (Prism', prism')
 
-data BrickResourceName = InspectorResourceStreamList deriving (Eq, Ord, Show)
+data BrickResourceName
+  = InspectorResourceStreamList
+  | InspectorResourceMsgList
+  deriving (Eq, Ord, Show)
 
 data StreamSelectData = StreamSelectData
   { _streamSelectListWidget :: GenericList BrickResourceName V.Vector StreamInfo,
     _streamSelectLogMessage :: Text
   }
 
-makeLenses ''StreamSelectData
+streamSelectListWidget :: Lens' StreamSelectData (GenericList BrickResourceName V.Vector StreamInfo)
+streamSelectListWidget = lens _streamSelectListWidget (\s v -> StreamSelectData v (_streamSelectLogMessage s))
 
--- data MsgSelectData = MsgSelectData
---   { _msgSelectListWidget :: GenericList BrickResourceName V.Vector MessageMeta,
---     _msgSelectOriginalMsgs :: [MessageMeta],
---     _msgSelectLogMessage :: Text
---   }
+streamSelectLogMessage :: Lens' StreamSelectData Text
+streamSelectLogMessage = lens _streamSelectLogMessage (\s v -> StreamSelectData (_streamSelectListWidget s) v)
 
--- makeLenses ''MsgSelectData
+data MsgSelectData = MsgSelectData
+  { _msgSelectListWidget :: GenericList BrickResourceName V.Vector MessageMeta,
+    _msgSelectLogMessage :: Text
+  }
+
+msgSelectListWidget :: Lens' MsgSelectData (GenericList BrickResourceName V.Vector MessageMeta)
+msgSelectListWidget = lens _msgSelectListWidget (\s v -> MsgSelectData v (_msgSelectLogMessage s))
+
+msgSelectLogMessage :: Lens' MsgSelectData Text
+msgSelectLogMessage = lens _msgSelectLogMessage (\s v -> MsgSelectData (_msgSelectListWidget s) v)
 
 data AppState
   = StreamSelect StreamSelectData
-  | OtherState
+  | MsgSelect MsgSelectData
 
-makePrisms ''AppState
+_StreamSelect :: Prism' AppState StreamSelectData
+_StreamSelect =
+  prism'
+    StreamSelect
+    (\case StreamSelect sub -> Just sub; _ -> Nothing)
+
+_MsgSelect :: Prism' AppState MsgSelectData
+_MsgSelect =
+  prism'
+    MsgSelect
+    (\case MsgSelect sub -> Just sub; _ -> Nothing)

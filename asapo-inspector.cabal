@@ -38,8 +38,8 @@ executable asapo-inspector
                     , vector
                     , microlens
                     , microlens-pro
-                    , microlens-th
                     , microlens-mtl
+                    , monad-loops
     hs-source-dirs:   app
     default-language: Haskell2010
     if flag(use-static)
