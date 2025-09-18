@@ -159,6 +159,7 @@ brickHandleEventStreamList _consumer (VtyEvent e) _streamSelectData = zoom (_Str
 brickHandleEventStreamList _consumer _event _streamSelectData = pure ()
 
 brickHandleEventMsgList :: Consumer -> BrickEvent BrickResourceName e -> MsgSelectData -> EventM BrickResourceName AppState ()
+brickHandleEventMsgList _consumer (VtyEvent (EvKey KEsc _)) _msgSelectData = halt
 brickHandleEventMsgList _consumer _event _msgSelectData = pure ()
 
 brickHandleEvent :: Consumer -> BrickEvent BrickResourceName e -> EventM BrickResourceName AppState ()
