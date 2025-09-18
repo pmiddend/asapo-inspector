@@ -15,8 +15,10 @@ import AsapoInspector.Types
     BrickResourceName (InspectorResourceMsgList, InspectorResourceStreamList),
     MsgSelectData (MsgSelectData, _msgSelectListWidget, _msgSelectLogMessage),
     StreamSelectData (StreamSelectData),
+    msgSelectListWidget,
     streamSelectListWidget,
     streamSelectLogMessage,
+    _MsgSelect,
     _StreamSelect,
   )
 import Brick (App (App, appAttrMap, appChooseCursor, appDraw, appHandleEvent, appStartEvent), AttrMap, AttrName, BrickEvent (VtyEvent), CursorLocation, EventM, Widget, attrName, get, halt, put)
@@ -106,7 +108,7 @@ brickDraw (StreamSelect (StreamSelectData streamsWidget logMessage)) =
 brickDraw (MsgSelect (MsgSelectData msgsWidget logMessage)) =
   let renderListItem :: Bool -> MessageMeta -> InspectorWidget
       renderListItem isSelected (MessageMeta {messageMetaId = MessageId messageId', messageMetaSize}) =
-        let title = toText messageId' <> " (" <> toText messageMetaSize <> " byte(s))"
+        let title = toText messageId' <> " (" <> toText messageMetaSize <> " bytes)"
          in if isSelected
               then withAttr inspectorAttrFocusedListItem (Widgets.txtWrap title)
               else Widgets.txt title
@@ -160,6 +162,7 @@ brickHandleEventStreamList _consumer _event _streamSelectData = pure ()
 
 brickHandleEventMsgList :: Consumer -> BrickEvent BrickResourceName e -> MsgSelectData -> EventM BrickResourceName AppState ()
 brickHandleEventMsgList _consumer (VtyEvent (EvKey KEsc _)) _msgSelectData = halt
+brickHandleEventMsgList _consumer (VtyEvent e) _msgSelectData = zoom (_MsgSelect . msgSelectListWidget) (handleListEvent e)
 brickHandleEventMsgList _consumer _event _msgSelectData = pure ()
 
 brickHandleEvent :: Consumer -> BrickEvent BrickResourceName e -> EventM BrickResourceName AppState ()

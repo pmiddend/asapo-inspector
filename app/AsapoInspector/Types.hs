@@ -5,6 +5,7 @@ module AsapoInspector.Types
   ( BrickResourceName (..),
     AppState (..),
     _StreamSelect,
+    _MsgSelect,
     StreamSelectData (..),
     streamSelectListWidget,
     streamSelectLogMessage,
