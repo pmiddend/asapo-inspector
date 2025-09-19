@@ -71,8 +71,8 @@
                 hs-asapo = (self.callHackageDirect
                   {
                     pkg = "hs-asapo";
-                    ver = "0.9.1";
-                    sha256 = "sha256-mX9Q5uR0lAQpn7GbW1NCdjZqUo6Qh6wdhXX018qYH/c=";
+                    ver = "0.9.2";
+                    sha256 = "sha256-o/HSjn1GNjINgY6nNh7qaVAV9urkHdOfVqDag1MumX0=";
                   }
                   {
                     libasapo-consumer = pkgs.asapo-core;
