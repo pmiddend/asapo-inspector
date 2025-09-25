@@ -13,6 +13,7 @@ module AsapoInspector.Types
     streamSelectListWidget,
     streamSelectLogMessage,
     streamSelectConsumer,
+    streamSelectLoginData,
     MsgSelectData (..),
     msgSelectListWidget,
     msgSelectLogMessage,
@@ -53,7 +54,8 @@ data BrickResourceName
 data StreamSelectData = StreamSelectData
   { _streamSelectListWidget :: GenericList BrickResourceName V.Vector StreamInfo,
     _streamSelectLogMessage :: Text,
-    _streamSelectConsumer :: Consumer
+    _streamSelectConsumer :: Consumer,
+    _streamSelectLoginFormData :: LoginFormData
   }
 
 streamSelectListWidget :: Lens' StreamSelectData (GenericList BrickResourceName V.Vector StreamInfo)
@@ -64,6 +66,9 @@ streamSelectLogMessage = lens _streamSelectLogMessage (\s v -> s {_streamSelectL
 
 streamSelectConsumer :: Lens' StreamSelectData Consumer
 streamSelectConsumer = lens _streamSelectConsumer (\s v -> s {_streamSelectConsumer = v})
+
+streamSelectLoginData :: Lens' StreamSelectData LoginFormData
+streamSelectLoginData = lens _streamSelectLoginFormData (\s v -> s {_streamSelectLoginFormData = v})
 
 data MsgSelectData = MsgSelectData
   { _msgSelectListWidget :: GenericList BrickResourceName V.Vector MessageMeta,

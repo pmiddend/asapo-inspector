@@ -11,7 +11,7 @@
 
 module Main (main) where
 
-import Asapo.Consumer (FilesystemFlag (WithoutFilesystem), MessageMeta (MessageMeta), ServerName (ServerName), SourcePath (SourcePath), StreamFilter (FilterAllStreams), createConsumer, getStreamList, withGroupId)
+import Asapo.Consumer (FilesystemFlag (WithoutFilesystem), MessageMeta (MessageMeta), ServerName (ServerName), SourcePath (SourcePath), StreamFilter (FilterAllStreams), createConsumer, freeConsumer, getStreamList, withGroupId)
 import Asapo.Either.Consumer (MessageMeta (messageMetaId, messageMetaSize), getNextMessageMeta)
 import Asapo.Producer
 import AsapoInspector.Types
@@ -21,7 +21,7 @@ import AsapoInspector.Types
     LoginData (LoginData),
     LoginFormData (LoginFormData, _loginBeamline, _loginBeamtime, _loginDataSource, _loginInstanceId, _loginPipelineStep, _loginServer),
     MsgSelectData (MsgSelectData, _msgSelectConsumer, _msgSelectListWidget, _msgSelectLogMessage, _msgSelectPreviousStream),
-    StreamSelectData (StreamSelectData, _streamSelectConsumer, _streamSelectListWidget, _streamSelectLogMessage),
+    StreamSelectData (StreamSelectData, _streamSelectConsumer, _streamSelectListWidget, _streamSelectLogMessage, _streamSelectLoginFormData),
     loginBeamline,
     loginBeamtime,
     loginDataSource,
@@ -35,6 +35,7 @@ import AsapoInspector.Types
     streamSelectConsumer,
     streamSelectListWidget,
     streamSelectLogMessage,
+    streamSelectLoginData,
     _Login,
     _MsgSelect,
     _StreamSelect,
@@ -50,7 +51,7 @@ import Brick.Widgets.Center (hCenter, vCenter)
 import Brick.Widgets.Core as Widgets
 import Brick.Widgets.Edit (editAttr, editFocusedAttr)
 import Brick.Widgets.List (GenericList (listSelected), handleListEvent, list, listElements, listElementsL, listMoveTo, listSelectedElementL, renderList)
-import Control.Applicative (pure)
+import Control.Applicative (pure, (<*>), (<|>))
 import Control.Monad (void, (=<<))
 import Control.Monad.IO.Class (MonadIO (liftIO))
 import Control.Monad.Loops (unfoldM)
@@ -71,6 +72,7 @@ import Graphics.Vty (Event (EvKey), Key (KChar, KEnter, KEsc), black, blue, brig
 import Graphics.Vty.Attributes (defAttr)
 import Lens.Micro (to, (^.), (^?))
 import Lens.Micro.Pro ((.=))
+import Network.BSD (getHostName)
 import Options.Applicative qualified as Opt
 import System.IO (IO)
 import Text.Show (Show (show))
@@ -91,23 +93,23 @@ mkForm =
           label "Datasource:" @@= editTextField loginDataSource InspectorLoginDataSource (Just 1)
         ]
 
--- data Options = Options
---   { server :: ServerName,
---     beamtime :: Beamtime,
---     dataSource :: DataSource,
---     token :: Token
---   }
-newtype Options = Options {token :: Token}
+data Options = Options
+  { server :: Maybe ServerName,
+    beamtime :: Maybe Beamtime,
+    dataSource :: Maybe DataSource,
+    token :: Token
+  }
+
+optionalOption :: (Opt.Alternative f) => f a -> f (Maybe a)
+optionalOption x = pure Nothing <|> Just <$> x
 
 optionsParser :: Opt.Parser Options
 optionsParser =
-  Options <$> (Token <$> Opt.strOption (Opt.long "token" <> Opt.help "asapo token to use for authentication"))
-
--- Options
---   <$> (ServerName <$> Opt.strOption (Opt.long "server" <> Opt.help "asapo server to connect to (usually something on port 8400)"))
---   <*> (Beamtime <$> Opt.strOption (Opt.long "beamtime" <> Opt.help "beamtime to look for streams"))
---   <*> (DataSource <$> Opt.strOption (Opt.long "data-source" <> Opt.help "data source to look for streams"))
---   <*> (Token <$> Opt.strOption (Opt.long "token" <> Opt.help "asapo token to use for authentication"))
+  Options
+    <$> optionalOption (ServerName <$> Opt.strOption (Opt.long "server" <> Opt.help "asapo server to connect to (usually something on port 8400)"))
+    <*> optionalOption (Beamtime <$> Opt.strOption (Opt.long "beamtime" <> Opt.help "beamtime to look for streams"))
+    <*> optionalOption (DataSource <$> Opt.strOption (Opt.long "data-source" <> Opt.help "data source to look for streams"))
+    <*> (Token <$> Opt.strOption (Opt.long "token" <> Opt.help "asapo token to use for authentication"))
 
 main :: IO ()
 main = realMain =<< Opt.execParser opts
@@ -143,7 +145,7 @@ brickDraw (StreamSelect d) =
           else Widgets.txt streamName
    in [ withAttr inspectorAttrHeaderLine (Widgets.txtWrap (toText (V.length (listElements (d ^. streamSelectListWidget))) <> " stream(s)"))
           <=> renderList renderListItem True (d ^. streamSelectListWidget)
-          <=> (withAttr inspectorAttrFooterLine (Widgets.txtWrap "[ret] select | [r] reload list | [esc] quit") <+> withAttr inspectorAttrFooterLine (Widgets.txtWrap (if null (d ^. streamSelectLogMessage) then "  " else d ^. streamSelectLogMessage)))
+          <=> (withAttr inspectorAttrFooterLine (Widgets.txtWrap "[ret] select | [r] reload list | [esc] back") <+> withAttr inspectorAttrFooterLine (Widgets.txtWrap (if null (d ^. streamSelectLogMessage) then "  " else d ^. streamSelectLogMessage)))
       ]
 brickDraw (MsgSelect d) =
   let renderListItem :: Bool -> MessageMeta -> InspectorWidget
@@ -154,7 +156,7 @@ brickDraw (MsgSelect d) =
               else Widgets.txt title
    in [ withAttr inspectorAttrHeaderLine (Widgets.txtWrap (toText (V.length (d ^. msgSelectListWidget . listElementsL)) <> " msg(s)"))
           <=> renderList renderListItem True (d ^. msgSelectListWidget)
-          <=> ( withAttr inspectorAttrFooterLine (Widgets.txtWrap "[r] reload list | [esc] quit")
+          <=> ( withAttr inspectorAttrFooterLine (Widgets.txtWrap "[r] reload list | [esc] back")
                   <+> withAttr
                     inspectorAttrFooterLine
                     ( Widgets.txtWrap
@@ -177,7 +179,15 @@ formatTime' :: (FormatTime t) => String -> t -> Text
 formatTime' formatString timeValue = pack (formatTime defaultTimeLocale formatString timeValue)
 
 brickHandleEventStreamList :: BrickEvent BrickResourceName e -> StreamSelectData -> EventM BrickResourceName AppState ()
-brickHandleEventStreamList (VtyEvent (EvKey KEsc _)) _streamSelectData = halt
+brickHandleEventStreamList (VtyEvent (EvKey KEsc _)) streamSelectData = do
+  liftIO (freeConsumer (streamSelectData ^. streamSelectConsumer))
+  put
+    ( Login
+        ( LoginData
+            ( mkForm (streamSelectData ^. streamSelectLoginData)
+            )
+        )
+    )
 brickHandleEventStreamList (VtyEvent (EvKey KEnter _)) streamSelectData =
   case streamSelectData ^? streamSelectListWidget . listSelectedElementL of
     Nothing -> pure ()
@@ -188,11 +198,13 @@ brickHandleEventStreamList (VtyEvent (EvKey KEnter _)) streamSelectData =
         case getNextResult of
           Left _ -> pure Nothing
           Right m -> pure (Just m)
+      currentTime <- liftIO getCurrentTime
+
       put
         ( MsgSelect
             ( MsgSelectData
                 { _msgSelectListWidget = list InspectorResourceMsgList (V.fromList messages) 1,
-                  _msgSelectLogMessage = "",
+                  _msgSelectLogMessage = "[" <> formatTime' "%H:%M:%S" currentTime <> "] loaded",
                   _msgSelectPreviousStream = streamSelectData,
                   _msgSelectConsumer = consumer
                 }
@@ -221,36 +233,57 @@ brickHandleEventMsgList (VtyEvent (EvKey KEsc _)) msgSelectData = put (StreamSel
 brickHandleEventMsgList (VtyEvent e) _msgSelectData = zoom (_MsgSelect . msgSelectListWidget) (handleListEvent e)
 brickHandleEventMsgList _event _msgSelectData = pure ()
 
+initializeStreamSelect :: (MonadIO m) => ServerName -> Beamtime -> DataSource -> InstanceId -> PipelineStep -> Beamline -> Token -> m AppState
+initializeStreamSelect server'@(ServerName serverText) beamtime'@(Beamtime beamtimeText) dataSource'@(DataSource dataSourceText) instanceId'@(InstanceId instanceIdText) pipelineStep'@(PipelineStep pipelineStepText) beamline'@(Beamline beamlineText) token' = do
+  consumer <-
+    liftIO $
+      createConsumer
+        server'
+        (SourcePath "")
+        WithoutFilesystem
+        ( SourceCredentials
+            { sourceType = RawSource,
+              instanceId = instanceId',
+              pipelineStep = pipelineStep',
+              beamtime = beamtime',
+              beamline = beamline',
+              dataSource = dataSource',
+              token = token'
+            }
+        )
+  streams <- liftIO $ getStreamList consumer Nothing FilterAllStreams
+  pure $
+    StreamSelect $
+      StreamSelectData
+        { _streamSelectConsumer = consumer,
+          _streamSelectLogMessage = "",
+          _streamSelectListWidget = listWidgetFromStreams streams,
+          _streamSelectLoginFormData =
+            LoginFormData
+              { _loginServer = serverText,
+                _loginBeamtime = beamtimeText,
+                _loginInstanceId = instanceIdText,
+                _loginPipelineStep = pipelineStepText,
+                _loginBeamline = beamlineText,
+                _loginDataSource = dataSourceText
+              }
+        }
+
 brickHandleEventLogin :: Options -> BrickEvent BrickResourceName InspectorEvent -> LoginData -> EventM BrickResourceName AppState ()
 brickHandleEventLogin _options (VtyEvent (EvKey KEsc _)) _loginData = halt
 brickHandleEventLogin options (VtyEvent (EvKey KEnter _)) loginData = do
   let formState' :: LoginFormData
       formState' = loginData ^. loginForm . to formState
-  consumer <-
-    liftIO $
-      createConsumer
-        (ServerName (formState' ^. loginServer))
-        (SourcePath "")
-        WithoutFilesystem
-        ( SourceCredentials
-            { sourceType = RawSource,
-              instanceId = InstanceId (formState' ^. loginInstanceId),
-              pipelineStep = PipelineStep (formState' ^. loginPipelineStep),
-              beamtime = Beamtime (formState' ^. loginBeamtime),
-              beamline = Beamline (formState' ^. loginBeamline),
-              dataSource = DataSource (formState' ^. loginDataSource),
-              token = options.token
-            }
-        )
-  streams <- liftIO $ getStreamList consumer Nothing FilterAllStreams
-  put
-    ( StreamSelect $
-        StreamSelectData
-          { _streamSelectConsumer = consumer,
-            _streamSelectLogMessage = "",
-            _streamSelectListWidget = listWidgetFromStreams streams
-          }
-    )
+  newState <-
+    initializeStreamSelect
+      (ServerName (formState' ^. loginServer))
+      (Beamtime (formState' ^. loginBeamtime))
+      (DataSource (formState' ^. loginDataSource))
+      (InstanceId (formState' ^. loginInstanceId))
+      (PipelineStep (formState' ^. loginPipelineStep))
+      (Beamline (formState' ^. loginBeamline))
+      options.token
+  put newState
 brickHandleEventLogin _options e _loginData = zoom (_Login . loginForm) (handleFormEvent e)
 
 brickHandleEvent :: Options -> BrickEvent BrickResourceName InspectorEvent -> EventM BrickResourceName AppState ()
@@ -288,21 +321,35 @@ runBrick options = do
             appStartEvent = brickStartEvent,
             appAttrMap = brickAttrMap
           }
-      initialState =
-        Login
-          ( LoginData
-              ( mkForm
-                  ( LoginFormData
-                      { _loginServer = "localhost:8400",
-                        _loginBeamtime = "asapo_test",
-                        _loginInstanceId = "auto",
-                        _loginPipelineStep = "ps1",
-                        _loginBeamline = "",
-                        _loginDataSource = ""
-                      }
-                  )
-              )
-          )
+  initialState <-
+    case (,,) <$> options.server <*> options.beamtime <*> options.dataSource of
+      Nothing -> do
+        hn <- pack <$> getHostName
+        pure $
+          Login
+            ( LoginData
+                ( mkForm
+                    ( LoginFormData
+                        { _loginServer = "localhost:8400",
+                          _loginBeamtime = "asapo_test",
+                          _loginInstanceId = "auto",
+                          _loginPipelineStep = "ps1",
+                          _loginBeamline = "",
+                          _loginDataSource = hn
+                        }
+                    )
+                )
+            )
+      Just (server', beamtime', dataSource') ->
+        initializeStreamSelect
+          server'
+          beamtime'
+          dataSource'
+          (InstanceId "auto")
+          (PipelineStep "ps1")
+          (Beamline "")
+          options.token
+
   void (defaultMain app initialState)
 
 realMain :: Options -> IO ()
