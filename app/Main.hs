@@ -52,15 +52,16 @@ import Brick.Widgets.Core as Widgets
 import Brick.Widgets.Edit (editAttr, editFocusedAttr)
 import Brick.Widgets.List (GenericList (listSelected), handleListEvent, list, listElements, listElementsL, listMoveTo, listSelectedElementL, renderList)
 import Control.Applicative (pure, (<*>), (<|>))
-import Control.Monad (void, (=<<))
+import Control.Monad (void)
 import Control.Monad.IO.Class (MonadIO (liftIO))
 import Control.Monad.Loops (unfoldM)
 import Data.Bool (Bool (True))
 import Data.Either (Either (Left, Right))
+import Data.Foldable (foldMap)
 import Data.Function (($), (.))
 import Data.Functor ((<$>))
 import Data.Int (Int)
-import Data.List (length)
+import Data.List (length, lookup)
 import Data.Ord (min)
 import Data.Semigroup (Semigroup ((<>)))
 import Data.String (String)
@@ -68,12 +69,15 @@ import Data.Text (Text, null, pack)
 import Data.Time (FormatTime, defaultTimeLocale, getCurrentTime)
 import Data.Time.Format (formatTime)
 import Data.Vector qualified as V
+import Data.Version (showVersion)
 import Graphics.Vty (Event (EvKey), Key (KChar, KEnter, KEsc), black, blue, brightBlue, white, withForeColor, yellow)
 import Graphics.Vty.Attributes (defAttr)
 import Lens.Micro (to, (^.), (^?))
 import Lens.Micro.Pro ((.=))
 import Network.BSD (getHostName)
 import Options.Applicative qualified as Opt
+import Paths_asapo_inspector (version)
+import System.Environment (getEnvironment)
 import System.IO (IO)
 import Text.Show (Show (show))
 import Prelude (Maybe (Just, Nothing))
@@ -103,24 +107,27 @@ data Options = Options
 optionalOption :: (Opt.Alternative f) => f a -> f (Maybe a)
 optionalOption x = pure Nothing <|> Just <$> x
 
-optionsParser :: Opt.Parser Options
-optionsParser =
+optionsParser :: Maybe Text -> Opt.Parser Options
+optionsParser tokenFromEnv =
   Options
     <$> optionalOption (ServerName <$> Opt.strOption (Opt.long "server" <> Opt.help "asapo server to connect to (usually something on port 8400)"))
     <*> optionalOption (Beamtime <$> Opt.strOption (Opt.long "beamtime" <> Opt.help "beamtime to look for streams"))
     <*> optionalOption (DataSource <$> Opt.strOption (Opt.long "data-source" <> Opt.help "data source to look for streams"))
-    <*> (Token <$> Opt.strOption (Opt.long "token" <> Opt.help "asapo token to use for authentication"))
+    <*> (Token <$> Opt.strOption (Opt.long "token" <> Opt.help "asapo token to use for authentication (note: can also be specified via the ASAPO_INSPECTOR_TOKEN environment variable)" <> foldMap Opt.value tokenFromEnv))
 
 main :: IO ()
-main = realMain =<< Opt.execParser opts
-  where
-    opts =
-      Opt.info
-        (optionsParser Opt.<**> Opt.helper)
-        ( Opt.fullDesc
-            <> Opt.progDesc "Send a string with a specified ID"
-            <> Opt.header "simple-producer - a simple message sender"
-        )
+main = do
+  env <- getEnvironment
+  let tokenFromEnv = pack <$> lookup "ASAPO_INSPECTOR_TOKEN" env
+      opts =
+        Opt.info
+          (optionsParser tokenFromEnv Opt.<**> Opt.helper Opt.<**> Opt.simpleVersioner (showVersion version))
+          ( Opt.fullDesc
+              <> Opt.progDesc "Inspect data and streams of an asapo instance"
+              <> Opt.header "asapo-inspector - inspect an asapo instance"
+          )
+  parsedOpts <- Opt.execParser opts
+  realMain parsedOpts
 
 type InspectorWidget = Widget BrickResourceName
 
