@@ -1,8 +1,8 @@
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
-{-# OPTIONS_GHC -Wno-unrecognised-pragmas #-}
-
 {-# HLINT ignore "Use newtype instead of data" #-}
+{-# LANGUAGE NamedFieldPuns #-}
+{-# OPTIONS_GHC -Wno-unrecognised-pragmas #-}
 
 module AsapoInspector.Types
   ( BrickResourceName (..),
@@ -28,20 +28,67 @@ module AsapoInspector.Types
     loginInstanceId,
     loginPipelineStep,
     loginBeamline,
+    SizedStreamInfo (..),
+    siLastId,
+    siName,
+    siFinished,
+    siNextStream,
+    siCreated,
+    siLastEntry,
+    siSize,
     _Login,
     InspectorEvent,
+    ColumnWidths (ColumnWidths),
+    StreamListWidget,
+    streamListUnderlying,
   )
 where
 
-import Asapo.Consumer (Consumer, MessageMeta, StreamInfo)
+import Asapo.Consumer (Consumer, MessageMeta)
+import Asapo.Either.Common (MessageId, StreamName)
 import Brick.Forms (Form)
 import Brick.Widgets.List (GenericList)
+import Brick.Widgets.TabularList.Mixed (ColWidth, MixedTabularList (MixedTabularList, list))
+import Data.Sequence qualified as Seq
 import Data.Text (Text)
+import Data.Time (UTCTime)
 import Data.Vector qualified as V
 import Lens.Micro (Lens', lens)
 import Lens.Micro.Pro (Prism', prism')
 
 type InspectorEvent = ()
+
+data SizedStreamInfo = SizedStreamInfo
+  { _siLastId :: !MessageId,
+    _siName :: !StreamName,
+    _siFinished :: !Bool,
+    _siNextStream :: !Text,
+    _siCreated :: !UTCTime,
+    _siLastEntry :: !UTCTime,
+    _siSize :: !Int
+  }
+  deriving (Show)
+
+siLastId :: Lens' SizedStreamInfo MessageId
+siLastId = lens _siLastId (\s v -> s {_siLastId = v})
+
+siName :: Lens' SizedStreamInfo StreamName
+siName = lens _siName (\s v -> s {_siName = v})
+
+siFinished :: Lens' SizedStreamInfo Bool
+siFinished = lens _siFinished (\s v -> s {_siFinished = v})
+
+siNextStream :: Lens' SizedStreamInfo Text
+siNextStream = lens _siNextStream (\s v -> s {_siNextStream = v})
+
+siCreated :: Lens' SizedStreamInfo UTCTime
+siCreated = lens _siCreated (\s v -> s {_siCreated = v})
+
+siLastEntry :: Lens' SizedStreamInfo UTCTime
+siLastEntry = lens _siLastEntry (\s v -> s {_siLastEntry = v})
+
+siSize :: Lens' SizedStreamInfo Int
+siSize = lens _siSize (\s v -> s {_siSize = v})
 
 data BrickResourceName
   = InspectorResourceStreamList
@@ -51,15 +98,25 @@ data BrickResourceName
   | InspectorLoginDataSource
   deriving (Eq, Ord, Show)
 
+newtype ColumnWidths = ColumnWidths [ColWidth]
+
+type StreamListWidget = MixedTabularList BrickResourceName SizedStreamInfo ColumnWidths
+
 data StreamSelectData = StreamSelectData
-  { _streamSelectListWidget :: GenericList BrickResourceName V.Vector StreamInfo,
+  { _streamSelectListWidget :: StreamListWidget,
     _streamSelectLogMessage :: Text,
     _streamSelectConsumer :: Consumer,
     _streamSelectLoginFormData :: LoginFormData
   }
 
-streamSelectListWidget :: Lens' StreamSelectData (GenericList BrickResourceName V.Vector StreamInfo)
+streamSelectListWidget :: Lens' StreamSelectData StreamListWidget
 streamSelectListWidget = lens _streamSelectListWidget (\s v -> s {_streamSelectListWidget = v})
+
+streamListUnderlying :: Lens' StreamListWidget (GenericList BrickResourceName Seq.Seq SizedStreamInfo)
+streamListUnderlying = lens getter setter
+  where
+    getter MixedTabularList {list} = list
+    setter s newList = s {list = newList}
 
 streamSelectLogMessage :: Lens' StreamSelectData Text
 streamSelectLogMessage = lens _streamSelectLogMessage (\s v -> s {_streamSelectLogMessage = v})

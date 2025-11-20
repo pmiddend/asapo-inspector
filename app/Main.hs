@@ -11,16 +11,19 @@
 
 module Main (main) where
 
-import Asapo.Consumer (FilesystemFlag (WithoutFilesystem), MessageMeta (MessageMeta), ServerName (ServerName), SourcePath (SourcePath), StreamFilter (FilterAllStreams), createConsumer, freeConsumer, getStreamList, withGroupId)
+import Asapo.Consumer (Consumer, FilesystemFlag (WithoutFilesystem), MessageMeta (MessageMeta), ServerName (ServerName), SourcePath (SourcePath), StreamFilter (FilterAllStreams), createConsumer, freeConsumer, getCurrentSize, getStreamList, withGroupId)
 import Asapo.Either.Consumer (MessageMeta (messageMetaId, messageMetaSize), getNextMessageMeta)
 import Asapo.Producer
 import AsapoInspector.Types
   ( AppState (Login, MsgSelect, StreamSelect),
     BrickResourceName (InspectorLoginBeamtime, InspectorLoginDataSource, InspectorLoginName, InspectorResourceMsgList, InspectorResourceStreamList),
+    ColumnWidths (ColumnWidths),
     InspectorEvent,
     LoginData (LoginData),
     LoginFormData (LoginFormData, _loginBeamline, _loginBeamtime, _loginDataSource, _loginInstanceId, _loginPipelineStep, _loginServer),
     MsgSelectData (MsgSelectData, _msgSelectConsumer, _msgSelectListWidget, _msgSelectLogMessage, _msgSelectPreviousStream),
+    SizedStreamInfo (..),
+    StreamListWidget,
     StreamSelectData (StreamSelectData, _streamSelectConsumer, _streamSelectListWidget, _streamSelectLogMessage, _streamSelectLoginFormData),
     loginBeamline,
     loginBeamtime,
@@ -32,6 +35,12 @@ import AsapoInspector.Types
     msgSelectListWidget,
     msgSelectLogMessage,
     msgSelectPreviousStream,
+    siCreated,
+    siFinished,
+    siLastEntry,
+    siName,
+    siSize,
+    streamListUnderlying,
     streamSelectConsumer,
     streamSelectListWidget,
     streamSelectLogMessage,
@@ -40,53 +49,51 @@ import AsapoInspector.Types
     _MsgSelect,
     _StreamSelect,
   )
-import Brick (App (App, appAttrMap, appChooseCursor, appDraw, appHandleEvent, appStartEvent), AttrMap, AttrName, BrickEvent (VtyEvent), CursorLocation, EventM, Widget, attrName, get, halt, on, put)
+import Brick (App (App, appAttrMap, appChooseCursor, appDraw, appHandleEvent, appStartEvent), AttrMap, AttrName, BrickEvent (VtyEvent), CursorLocation, EventM, Widget, attrName, get, halt, on, put, style)
 import Brick.AttrMap (attrMap)
 import Brick.Forms (Form, editTextField, formState, handleFormEvent, newForm, renderForm, (@@=))
 import Brick.Main (defaultMain)
 import Brick.Types (zoom)
 import Brick.Util (bg)
-import Brick.Widgets.Border (border)
+import Brick.Widgets.Border (border, hBorder)
 import Brick.Widgets.Center (hCenter, vCenter)
 import Brick.Widgets.Core as Widgets
 import Brick.Widgets.Edit (editAttr, editFocusedAttr)
 import Brick.Widgets.List (GenericList (listSelected), handleListEvent, list, listElements, listElementsL, listMoveTo, listSelectedElementL, renderList)
+import Brick.Widgets.TabularList.Mixed (AvailWidth (AvlW), ColHdrHeight (ColHdrH), ColWidth (ColW), Index (Ix), ListFocused (LstFcs), ListItemHeight (LstItmH), MixedColCtxt (MColC), MixedColHdr (MixedColHdr, draw, height, widths), MixedCtxt (MxdCtxt), MixedRenderers (MixedRenderers, cell, colHdr, colHdrRowHdr, rowHdr), WidthsPerRow (WsPerR), WidthsPerRowKind (WsPerRK), handleMixedListEvent, mixedTabularList, renderMixedTabularList)
 import Control.Applicative (pure, (<*>), (<|>))
-import Control.Monad (void)
+import Control.Monad (mapM, void)
 import Control.Monad.IO.Class (MonadIO (liftIO))
 import Control.Monad.Loops (unfoldM)
 import Data.Bool (Bool (True))
 import Data.Either (Either (Left, Right))
 import Data.Foldable (foldMap)
-import Data.Function (($), (.))
+import Data.Function (id, ($), (.))
 import Data.Functor ((<$>))
 import Data.Int (Int)
 import Data.List (length, lookup)
 import Data.Ord (min)
 import Data.Semigroup (Semigroup ((<>)))
+import Data.Sequence qualified as Seq
 import Data.String (String)
 import Data.Text (Text, null, pack)
-import Data.Time (FormatTime, defaultTimeLocale, getCurrentTime)
+import Data.Text qualified as Text
+import Data.Time (FormatTime, TimeLocale, UTCTime, defaultTimeLocale, getCurrentTime)
 import Data.Time.Format (formatTime)
 import Data.Vector qualified as V
 import Data.Version (showVersion)
-import Graphics.Vty (Event (EvKey), Key (KChar, KEnter, KEsc), black, blue, brightBlue, white, withForeColor, yellow)
+import Graphics.Vty (Event (EvKey), Key (KBS, KChar, KEnter, KEsc), black, blue, bold, brightBlue, white, withForeColor, yellow)
 import Graphics.Vty.Attributes (defAttr)
-import Lens.Micro (to, (^.), (^?))
-import Lens.Micro.Pro ((.=))
+import Lens.Micro (to, (%~), (&), (^.), (^?))
+import Lens.Micro.Pro (from, packed, view, (.=), _Show)
 import Network.BSD (getHostName)
 import Options.Applicative qualified as Opt
 import Paths_asapo_inspector (version)
+import Safe (maximumBound)
 import System.Environment (getEnvironment)
 import System.IO (IO)
 import Text.Show (Show (show))
-import Prelude (Maybe (Just, Nothing))
-
--- data TestStructure = TestStructure
---   { _foo :: Int
---   }
-
--- makeLenses ''TestStructure
+import Prelude (Maybe (Just, Nothing), (+))
 
 mkForm :: LoginFormData -> Form LoginFormData e BrickResourceName
 mkForm =
@@ -140,19 +147,56 @@ inspectorAttrFooterLine = attrName "footer-line"
 inspectorAttrFocusedListItem :: AttrName
 inspectorAttrFocusedListItem = attrName "focused-list-item"
 
+inspectorAttrColumnHeader :: AttrName
+inspectorAttrColumnHeader = attrName "column-header"
+
 toText :: (Show a) => a -> Text
 toText = pack . show
 
+formatTimeText :: (FormatTime a) => TimeLocale -> String -> a -> Text
+formatTimeText locale s = pack . formatTime locale s
+
 brickDraw :: AppState -> [InspectorWidget]
 brickDraw (StreamSelect d) =
-  let renderListItem :: Bool -> StreamInfo -> InspectorWidget
-      renderListItem isSelected (StreamInfo {streamInfoName = StreamName streamName}) =
-        if isSelected
-          then withAttr inspectorAttrFocusedListItem (Widgets.txtWrap streamName)
-          else Widgets.txt streamName
-   in [ withAttr inspectorAttrHeaderLine (Widgets.txtWrap (toText (V.length (listElements (d ^. streamSelectListWidget))) <> " stream(s)"))
-          <=> renderList renderListItem True (d ^. streamSelectListWidget)
-          <=> (withAttr inspectorAttrFooterLine (Widgets.txtWrap "[ret] select | [r] reload list | [esc] back") <+> withAttr inspectorAttrFooterLine (Widgets.txtWrap (if null (d ^. streamSelectLogMessage) then "  " else d ^. streamSelectLogMessage)))
+  let streamNameToText :: StreamName -> Text
+      streamNameToText (StreamName n) = n
+      formatTimeDefault :: UTCTime -> Text
+      formatTimeDefault = formatTimeText defaultTimeLocale "%Y-%m-%d %H:%M:%s"
+      renderCell (LstFcs focused) (MxdCtxt _row (MColC (Ix columnIndex))) streamInfo =
+        (if focused then withAttr inspectorAttrFocusedListItem else id) case columnIndex of
+          0 -> padRight Max (txt (streamInfo ^. siName . to streamNameToText)) <+> str " "
+          1 -> padRight Max (txt (streamInfo ^. siSize . from _Show . packed)) <+> str " "
+          2 -> padRight Max (txt (if streamInfo ^. siFinished then "☑️" else " ")) <+> str " "
+          3 -> padRight Max (txt (formatTimeDefault (streamInfo ^. siCreated))) <+> str " "
+          _ -> padRight Max (txt (formatTimeDefault (streamInfo ^. siLastEntry))) <+> str " "
+      colHdr :: MixedColHdr BrickResourceName ColumnWidths
+      colHdr =
+        MixedColHdr
+          { draw = \_focused (MColC (Ix columnIdx)) -> withAttr inspectorAttrColumnHeader case columnIdx of
+              0 -> (padRight Max (txt "Name") <+> str " ") <=> hBorder
+              1 -> (padRight Max (txt "Size") <+> str " ") <=> hBorder
+              2 -> (padRight Max (txt "Done?") <+> str " ") <=> hBorder
+              3 -> (padRight Max (txt "Created") <+> str " ") <=> hBorder
+              _ -> (padRight Max (txt "Last msg") <+> str " ") <=> hBorder,
+            widths = \(ColumnWidths w) -> w,
+            height = ColHdrH 2
+          }
+      renderers =
+        MixedRenderers
+          { cell = renderCell,
+            rowHdr = Nothing,
+            colHdr = Just colHdr,
+            colHdrRowHdr = Nothing
+          }
+      renderedStreamList = renderMixedTabularList renderers (LstFcs True) (d ^. streamSelectListWidget)
+   in [ withAttr
+          inspectorAttrHeaderLine
+          ( Widgets.txtWrap
+              ( toText (Seq.length (listElements (d ^. streamSelectListWidget . streamListUnderlying))) <> " stream(s)"
+              )
+          )
+          <=> renderedStreamList
+          <=> (withAttr inspectorAttrFooterLine (Widgets.txtWrap "[ret] select | [r] reload list | [backspace] back | [esc] exit") <+> withAttr inspectorAttrFooterLine (Widgets.txtWrap (if null (d ^. streamSelectLogMessage) then "  " else d ^. streamSelectLogMessage)))
       ]
 brickDraw (MsgSelect d) =
   let renderListItem :: Bool -> MessageMeta -> InspectorWidget
@@ -188,6 +232,9 @@ formatTime' formatString timeValue = pack (formatTime defaultTimeLocale formatSt
 brickHandleEventStreamList :: BrickEvent BrickResourceName e -> StreamSelectData -> EventM BrickResourceName AppState ()
 brickHandleEventStreamList (VtyEvent (EvKey KEsc _)) streamSelectData = do
   liftIO (freeConsumer (streamSelectData ^. streamSelectConsumer))
+  halt
+brickHandleEventStreamList (VtyEvent (EvKey KBS _)) streamSelectData = do
+  liftIO (freeConsumer (streamSelectData ^. streamSelectConsumer))
   put
     ( Login
         ( LoginData
@@ -196,12 +243,12 @@ brickHandleEventStreamList (VtyEvent (EvKey KEsc _)) streamSelectData = do
         )
     )
 brickHandleEventStreamList (VtyEvent (EvKey KEnter _)) streamSelectData =
-  case streamSelectData ^? streamSelectListWidget . listSelectedElementL of
+  case streamSelectData ^? streamSelectListWidget . streamListUnderlying . listSelectedElementL of
     Nothing -> pure ()
     Just selectedStream -> do
       let consumer = streamSelectData ^. streamSelectConsumer
       messages <- liftIO $ withGroupId consumer \groupId -> unfoldM $ do
-        getNextResult <- getNextMessageMeta consumer (streamInfoName selectedStream) groupId
+        getNextResult <- getNextMessageMeta consumer (selectedStream ^. siName) groupId
         case getNextResult of
           Left _ -> pure Nothing
           Right m -> pure (Just m)
@@ -218,22 +265,41 @@ brickHandleEventStreamList (VtyEvent (EvKey KEnter _)) streamSelectData =
             )
         )
 brickHandleEventStreamList (VtyEvent (EvKey (KChar 'r') _)) streamSelectData = do
-  streams <- liftIO (getStreamList (streamSelectData ^. streamSelectConsumer) Nothing FilterAllStreams)
+  streams <- getSizedStreamList (streamSelectData ^. streamSelectConsumer)
   currentTime <- liftIO getCurrentTime
   _StreamSelect . streamSelectLogMessage .= "[" <> formatTime' "%H:%M:%S" currentTime <> "] reloaded"
-  let currentList = streamSelectData ^. streamSelectListWidget
+  let currentList = streamSelectData ^. streamSelectListWidget . streamListUnderlying
       previousIndex :: Maybe Int
       previousIndex = listSelected currentList
       newIndex :: Maybe Int
       newIndex = min (length streams) <$> previousIndex
+      newList = listWidgetFromStreams streams
   _StreamSelect
     . streamSelectListWidget
     .= ( case newIndex of
-           Nothing -> listWidgetFromStreams streams
-           Just newIndex' -> newIndex' `listMoveTo` listWidgetFromStreams streams
+           Nothing -> newList
+           Just newIndex' -> newList & streamListUnderlying %~ (newIndex' `listMoveTo`)
        )
-brickHandleEventStreamList (VtyEvent e) _streamSelectData = zoom (_StreamSelect . streamSelectListWidget) (handleListEvent e)
+brickHandleEventStreamList (VtyEvent e) _streamSelectData = zoom (_StreamSelect . streamSelectListWidget) (handleMixedListEvent e)
 brickHandleEventStreamList _event _streamSelectData = pure ()
+
+getSizedStreamList :: (MonadIO m) => Consumer -> m [SizedStreamInfo]
+getSizedStreamList consumer = do
+  streams <- liftIO (getStreamList consumer Nothing FilterAllStreams)
+  let makeSized (StreamInfo {streamInfoLastId, streamInfoName, streamInfoFinished, streamInfoNextStream, streamInfoCreated, streamInfoLastEntry}) = do
+        size <- liftIO (getCurrentSize consumer streamInfoName)
+        pure
+          ( SizedStreamInfo
+              { _siLastId = streamInfoLastId,
+                _siName = streamInfoName,
+                _siFinished = streamInfoFinished,
+                _siNextStream = streamInfoNextStream,
+                _siCreated = streamInfoCreated,
+                _siLastEntry = streamInfoLastEntry,
+                _siSize = size
+              }
+          )
+  mapM makeSized streams
 
 brickHandleEventMsgList :: BrickEvent BrickResourceName e -> MsgSelectData -> EventM BrickResourceName AppState ()
 brickHandleEventMsgList (VtyEvent (EvKey KEsc _)) msgSelectData = put (StreamSelect (msgSelectData ^. msgSelectPreviousStream))
@@ -258,7 +324,7 @@ initializeStreamSelect server'@(ServerName serverText) beamtime'@(Beamtime beamt
               token = token'
             }
         )
-  streams <- liftIO $ getStreamList consumer Nothing FilterAllStreams
+  streams <- getSizedStreamList consumer
   pure $
     StreamSelect $
       StreamSelectData
@@ -308,12 +374,29 @@ brickAttrMap _ =
     [ (inspectorAttrFooterLine, bg blue `withForeColor` white),
       (inspectorAttrHeaderLine, bg blue `withForeColor` white),
       (inspectorAttrFocusedListItem, bg brightBlue),
+      (inspectorAttrColumnHeader, style bold),
       (editAttr, white `on` black),
       (editFocusedAttr, black `on` yellow)
     ]
 
-listWidgetFromStreams :: [StreamInfo] -> GenericList BrickResourceName V.Vector StreamInfo
-listWidgetFromStreams streams = list InspectorResourceStreamList (V.fromList streams) 1
+widthsPerRowKind :: WidthsPerRowKind SizedStreamInfo ColumnWidths
+widthsPerRowKind = WsPerRK \(AvlW _availableWidths) elements ->
+  ColumnWidths
+    [ ColW (maximumBound 5 (streamNameLen . view siName <$> elements)),
+      ColW (maximumBound 5 (view siSize <$> elements)),
+      ColW 6,
+      ColW 20,
+      ColW 20
+    ]
+  where
+    -- messageIdToString (MessageId i) = show i
+    streamNameLen (StreamName n) = Text.length n + 1
+
+widthsPerRow :: WidthsPerRow SizedStreamInfo ColumnWidths
+widthsPerRow = WsPerR \(ColumnWidths columnWidths) _streamInfo -> columnWidths
+
+listWidgetFromStreams :: [SizedStreamInfo] -> StreamListWidget
+listWidgetFromStreams streams = mixedTabularList InspectorResourceStreamList (Seq.fromList streams) (LstItmH 1) widthsPerRowKind widthsPerRow
 
 brickStartEvent :: EventM BrickResourceName AppState ()
 brickStartEvent = pure ()

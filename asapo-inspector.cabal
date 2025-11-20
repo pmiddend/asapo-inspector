@@ -30,7 +30,11 @@ executable asapo-inspector
                     , hs-asapo >= 0.9.2
                     , text
                     , time
+                    -- for certain unsafe functions
+                    , safe
                     , optparse-applicative
+                    -- for Sequence, used by tabular list
+                    , containers
                     , brick
                     , brick-tabular-list
                     -- for the key codes
