@@ -8,77 +8,33 @@
   inputs = {
     nixpkgs.url = "nixpkgs/nixos-25.05";
     flake-utils.url = "github:numtide/flake-utils";
+    desy-flake.url = "git+https://gitlab.desy.de/philipp.middendorf/desy-flake";
   };
 
-  outputs = { self, nixpkgs, flake-utils }:
+  outputs = { self, nixpkgs, flake-utils, desy-flake }:
     flake-utils.lib.eachDefaultSystem
       (system:
         let
-          build-asapo-core = final: with final; stdenv.mkDerivation rec {
-            pname = "asapo";
-
-            version = "25.03.0";
-
-            src = fetchurl {
-              url = "https://gitlab.desy.de/asapo/asapo/-/archive/${version}/asapo-${version}.tar.gz";
-              hash = "sha256-DzqjHU4iqunrPTNV22D7FHZTBNzTh1A75qxfc2/VHBE=";
-            };
-
-            nativeBuildInputs = [ cmake ];
-
-            buildInputs = [
-              curl
-              rdkafka
-              mongoc
-              cyrus_sasl
-              # Python is not strictly needed, but the build wants it present.
-              python3
-            ];
-
-            cmakeFlags = [
-              "-DBUILD_PYTHON=OFF"
-              # This is actually just to let cmake not build the clients. We
-              # build them ourselves, with Nix methods.
-              "-DBUILD_CLIENTS_ONLY=ON"
-            ];
-
-            # Currently, asapo needs git to evaluate the current branch, which
-            # doesn't work when you have a tar file as the source.
-            patches = [ ./remove-git.patch ];
-
-            # The bundled rapidjson doesn't compile with gcc-14 and higher.
-            postPatch = ''
-              rm -r 3d_party/rapidjson/include/rapidjson
-              cp -R ${rapidjson}/include 3d_party/rapidjson
-            '';
-
-          };
-
-          asapo-overlay = final: prev: {
-            asapo-core = build-asapo-core prev;
-            libasapo-consumer = build-asapo-core prev;
-            libasapo-producer = build-asapo-core prev;
-          };
-
           pkgs = import nixpkgs {
             inherit system;
-            overlays = [ asapo-overlay ];
+            overlays = [ desy-flake.overlays.default ];
           };
 
           haskellPackages = pkgs.haskellPackages.override
             {
               overrides = self: super: {
-                hs-asapo = (self.callHackageDirect
-                  {
-                    pkg = "hs-asapo";
-                    ver = "0.9.2";
-                    sha256 = "sha256-o/HSjn1GNjINgY6nNh7qaVAV9urkHdOfVqDag1MumX0=";
-                  }
-                  {
-                    libasapo-consumer = pkgs.asapo-core;
-                    libasapo-producer = pkgs.asapo-core;
-                  }).overrideAttrs (oldAttrs: {
-                  buildInputs = oldAttrs.buildInputs ++ [ pkgs.pkg-config pkgs.asapo-core ];
+                hs-asapo = (
+                  self.callHackageDirect
+                    {
+                      pkg = "hs-asapo";
+                      ver = "0.10.0";
+                      sha256 = "sha256-Fb6qLmSSFcvTnOTTe2qWCMV0gijbXO1C+2x3sHTWr6Y=";
+                    }
+                    {
+                      libasapo-consumer = pkgs.asapo-libs-devel;
+                      libasapo-producer = pkgs.asapo-libs-devel;
+                    }).overrideAttrs (oldAttrs: {
+                  buildInputs = oldAttrs.buildInputs ++ [ pkgs.pkg-config pkgs.asapo-libs-devel ];
                 });
               };
             };
