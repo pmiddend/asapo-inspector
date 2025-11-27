@@ -78,6 +78,7 @@ import Data.Function (id, ($), (.))
 import Data.Functor ((<$>))
 import Data.Int (Int)
 import Data.List (length, lookup)
+import Data.Maybe (maybe)
 import Data.Ord (min)
 import Data.Semigroup (Semigroup ((<>)))
 import Data.Sequence qualified as Seq
@@ -91,7 +92,7 @@ import Data.Vector qualified as V
 import Data.Version (showVersion)
 import Graphics.Vty (Event (EvKey), Key (KBS, KChar, KEnter, KEsc), black, blue, bold, brightBlue, white, withForeColor, yellow)
 import Graphics.Vty.Attributes (defAttr)
-import Lens.Micro (to, (%~), (&), (^.), (^?))
+import Lens.Micro (to, (%~), (&), (^.), (^?), _1)
 import Lens.Micro.Pro (from, packed, view, (.=), _Show)
 import Network.BSD (getHostName)
 import Numeric (showHex)
@@ -221,7 +222,10 @@ brickDraw (MsgSelect d) =
           Just (_meta, data') ->
             viewport InspectorViewViewport Vertical (txt (binaryToAscii data'))
           Nothing -> renderList renderListItem True (d ^. msgSelectListWidget)
-   in [ withAttr inspectorAttrHeaderLine (Widgets.txtWrap (toText (V.length (d ^. msgSelectListWidget . listElementsL)) <> " msg(s)"))
+      messageIdToInt (MessageId i) = i
+      headerLine =
+        toText (V.length (d ^. msgSelectListWidget . listElementsL)) <> " msg(s)" <> maybe "" (\selected -> " | msg " <> toText (selected ^. _1 . to messageMetaId . to messageIdToInt)) (d ^. msgSelectSelected)
+   in [ withAttr inspectorAttrHeaderLine (Widgets.txtWrap headerLine)
           <=> listOrContent
           <=> ( withAttr inspectorAttrFooterLine (Widgets.txtWrap "[r] reload list | [esc] back")
                   <+> withAttr
@@ -320,7 +324,13 @@ getSizedStreamList consumer = do
   mapM makeSized streams
 
 brickHandleEventMsgList :: BrickEvent BrickResourceName e -> MsgSelectData -> EventM BrickResourceName AppState ()
-brickHandleEventMsgList (VtyEvent (EvKey KEsc _)) msgSelectData = put (StreamSelect (msgSelectData ^. msgSelectPreviousStream))
+brickHandleEventMsgList (VtyEvent (EvKey KEsc _)) msgSelectData = do
+  liftIO (freeConsumer (msgSelectData ^. msgSelectConsumer))
+  halt
+brickHandleEventMsgList (VtyEvent (EvKey KBS _)) msgSelectData =
+  case msgSelectData ^. msgSelectSelected of
+    Nothing -> put (StreamSelect (msgSelectData ^. msgSelectPreviousStream))
+    Just _ -> _MsgSelect . msgSelectSelected .= Nothing
 brickHandleEventMsgList (VtyEvent (EvKey KEnter _)) msgSelectData = do
   case msgSelectData ^? msgSelectListWidget . listSelectedElementL of
     Nothing -> pure ()
