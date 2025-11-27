@@ -7,42 +7,42 @@
 module AsapoInspector.Types
   ( InspectorResourceName (..),
     AppState (..),
-    _StreamSelect,
-    _MsgSelect,
+    _StreamSelectL,
+    _MsgSelectL,
     StreamSelectData (..),
-    streamSelectListWidget,
-    streamSelectLogMessage,
-    streamSelectConsumer,
-    streamSelectLoginData,
+    streamSelectListWidgetL,
+    streamSelectLogMessageL,
+    streamSelectConsumerL,
+    streamSelectLoginDataL,
     MsgSelectData (..),
-    msgSelectListWidget,
-    msgSelectLogMessage,
-    msgSelectPreviousStream,
-    msgSelectConsumer,
-    msgSelectSelected,
-    msgSelectStreamName,
+    msgSelectListWidgetL,
+    msgSelectLogMessageL,
+    msgSelectPreviousStreamL,
+    msgSelectConsumerL,
+    msgSelectSelectedL,
+    msgSelectStreamNameL,
     LoginData (..),
     LoginFormData (..),
-    loginForm,
-    loginServer,
-    loginBeamtime,
-    loginDataSource,
-    loginInstanceId,
-    loginPipelineStep,
-    loginBeamline,
+    loginFormL,
+    loginServerL,
+    loginBeamtimeL,
+    loginDataSourceL,
+    loginInstanceIdL,
+    loginPipelineStepL,
+    loginBeamlineL,
     SizedStreamInfo (..),
-    siLastId,
-    siName,
-    siFinished,
-    siNextStream,
-    siCreated,
-    siLastEntry,
-    siSize,
-    _Login,
+    siLastIdL,
+    siNameL,
+    siFinishedL,
+    siNextStreamL,
+    siCreatedL,
+    siLastEntryL,
+    siSizeL,
+    _LoginL,
     InspectorEvent,
     ColumnWidths (ColumnWidths),
     StreamListWidget,
-    streamListUnderlying,
+    streamListUnderlyingL,
   )
 where
 
@@ -62,36 +62,36 @@ import Lens.Micro.Pro (Prism', prism')
 type InspectorEvent = ()
 
 data SizedStreamInfo = SizedStreamInfo
-  { _siLastId :: !MessageId,
-    _siName :: !StreamName,
-    _siFinished :: !Bool,
-    _siNextStream :: !Text,
-    _siCreated :: !UTCTime,
-    _siLastEntry :: !UTCTime,
-    _siSize :: !Int
+  { siLastId :: !MessageId,
+    siName :: !StreamName,
+    siFinished :: !Bool,
+    siNextStream :: !Text,
+    siCreated :: !UTCTime,
+    siLastEntry :: !UTCTime,
+    siSize :: !Int
   }
   deriving (Show)
 
-siLastId :: Lens' SizedStreamInfo MessageId
-siLastId = lens _siLastId (\s v -> s {_siLastId = v})
+siLastIdL :: Lens' SizedStreamInfo MessageId
+siLastIdL = lens siLastId (\s v -> s {siLastId = v})
 
-siName :: Lens' SizedStreamInfo StreamName
-siName = lens _siName (\s v -> s {_siName = v})
+siNameL :: Lens' SizedStreamInfo StreamName
+siNameL = lens siName (\s v -> s {siName = v})
 
-siFinished :: Lens' SizedStreamInfo Bool
-siFinished = lens _siFinished (\s v -> s {_siFinished = v})
+siFinishedL :: Lens' SizedStreamInfo Bool
+siFinishedL = lens siFinished (\s v -> s {siFinished = v})
 
-siNextStream :: Lens' SizedStreamInfo Text
-siNextStream = lens _siNextStream (\s v -> s {_siNextStream = v})
+siNextStreamL :: Lens' SizedStreamInfo Text
+siNextStreamL = lens siNextStream (\s v -> s {siNextStream = v})
 
-siCreated :: Lens' SizedStreamInfo UTCTime
-siCreated = lens _siCreated (\s v -> s {_siCreated = v})
+siCreatedL :: Lens' SizedStreamInfo UTCTime
+siCreatedL = lens siCreated (\s v -> s {siCreated = v})
 
-siLastEntry :: Lens' SizedStreamInfo UTCTime
-siLastEntry = lens _siLastEntry (\s v -> s {_siLastEntry = v})
+siLastEntryL :: Lens' SizedStreamInfo UTCTime
+siLastEntryL = lens siLastEntry (\s v -> s {siLastEntry = v})
 
-siSize :: Lens' SizedStreamInfo Int
-siSize = lens _siSize (\s v -> s {_siSize = v})
+siSizeL :: Lens' SizedStreamInfo Int
+siSizeL = lens siSize (\s v -> s {siSize = v})
 
 data InspectorResourceName
   = InspectorResourceStreamList
@@ -107,109 +107,109 @@ newtype ColumnWidths = ColumnWidths [ColWidth]
 type StreamListWidget = MixedTabularList InspectorResourceName SizedStreamInfo ColumnWidths
 
 data StreamSelectData = StreamSelectData
-  { _streamSelectListWidget :: StreamListWidget,
-    _streamSelectLogMessage :: Text,
-    _streamSelectConsumer :: Consumer,
-    _streamSelectLoginFormData :: LoginFormData
+  { streamSelectListWidget :: StreamListWidget,
+    streamSelectLogMessage :: Text,
+    streamSelectConsumer :: Consumer,
+    streamSelectLoginFormData :: LoginFormData
   }
 
-streamSelectListWidget :: Lens' StreamSelectData StreamListWidget
-streamSelectListWidget = lens _streamSelectListWidget (\s v -> s {_streamSelectListWidget = v})
+streamSelectListWidgetL :: Lens' StreamSelectData StreamListWidget
+streamSelectListWidgetL = lens streamSelectListWidget (\s v -> s {streamSelectListWidget = v})
 
-streamListUnderlying :: Lens' StreamListWidget (GenericList InspectorResourceName Seq.Seq SizedStreamInfo)
-streamListUnderlying = lens getter setter
+streamListUnderlyingL :: Lens' StreamListWidget (GenericList InspectorResourceName Seq.Seq SizedStreamInfo)
+streamListUnderlyingL = lens getter setter
   where
     getter MixedTabularList {list} = list
     setter s newList = s {list = newList}
 
-streamSelectLogMessage :: Lens' StreamSelectData Text
-streamSelectLogMessage = lens _streamSelectLogMessage (\s v -> s {_streamSelectLogMessage = v})
+streamSelectLogMessageL :: Lens' StreamSelectData Text
+streamSelectLogMessageL = lens streamSelectLogMessage (\s v -> s {streamSelectLogMessage = v})
 
-streamSelectConsumer :: Lens' StreamSelectData Consumer
-streamSelectConsumer = lens _streamSelectConsumer (\s v -> s {_streamSelectConsumer = v})
+streamSelectConsumerL :: Lens' StreamSelectData Consumer
+streamSelectConsumerL = lens streamSelectConsumer (\s v -> s {streamSelectConsumer = v})
 
-streamSelectLoginData :: Lens' StreamSelectData LoginFormData
-streamSelectLoginData = lens _streamSelectLoginFormData (\s v -> s {_streamSelectLoginFormData = v})
+streamSelectLoginDataL :: Lens' StreamSelectData LoginFormData
+streamSelectLoginDataL = lens streamSelectLoginFormData (\s v -> s {streamSelectLoginFormData = v})
 
 data MsgSelectData = MsgSelectData
-  { _msgSelectListWidget :: GenericList InspectorResourceName V.Vector MessageMeta,
-    _msgSelectLogMessage :: Text,
-    _msgSelectPreviousStream :: StreamSelectData,
-    _msgSelectConsumer :: Consumer,
-    _msgSelectSelected :: Maybe (MessageMeta, BS.ByteString),
-    _msgSelectStreamName :: StreamName
+  { msgSelectListWidget :: GenericList InspectorResourceName V.Vector MessageMeta,
+    msgSelectLogMessage :: Text,
+    msgSelectPreviousStream :: StreamSelectData,
+    msgSelectConsumer :: Consumer,
+    msgSelectSelected :: Maybe (MessageMeta, BS.ByteString),
+    msgSelectStreamName :: StreamName
   }
 
-msgSelectListWidget :: Lens' MsgSelectData (GenericList InspectorResourceName V.Vector MessageMeta)
-msgSelectListWidget = lens _msgSelectListWidget (\s v -> s {_msgSelectListWidget = v})
+msgSelectListWidgetL :: Lens' MsgSelectData (GenericList InspectorResourceName V.Vector MessageMeta)
+msgSelectListWidgetL = lens msgSelectListWidget (\s v -> s {msgSelectListWidget = v})
 
-msgSelectLogMessage :: Lens' MsgSelectData Text
-msgSelectLogMessage = lens _msgSelectLogMessage (\s v -> s {_msgSelectLogMessage = v})
+msgSelectLogMessageL :: Lens' MsgSelectData Text
+msgSelectLogMessageL = lens msgSelectLogMessage (\s v -> s {msgSelectLogMessage = v})
 
-msgSelectPreviousStream :: Lens' MsgSelectData StreamSelectData
-msgSelectPreviousStream = lens _msgSelectPreviousStream (\s v -> s {_msgSelectPreviousStream = v})
+msgSelectPreviousStreamL :: Lens' MsgSelectData StreamSelectData
+msgSelectPreviousStreamL = lens msgSelectPreviousStream (\s v -> s {msgSelectPreviousStream = v})
 
-msgSelectConsumer :: Lens' MsgSelectData Consumer
-msgSelectConsumer = lens _msgSelectConsumer (\s v -> s {_msgSelectConsumer = v})
+msgSelectConsumerL :: Lens' MsgSelectData Consumer
+msgSelectConsumerL = lens msgSelectConsumer (\s v -> s {msgSelectConsumer = v})
 
-msgSelectSelected :: Lens' MsgSelectData (Maybe (MessageMeta, BS.ByteString))
-msgSelectSelected = lens _msgSelectSelected (\s v -> s {_msgSelectSelected = v})
+msgSelectSelectedL :: Lens' MsgSelectData (Maybe (MessageMeta, BS.ByteString))
+msgSelectSelectedL = lens msgSelectSelected (\s v -> s {msgSelectSelected = v})
 
-msgSelectStreamName :: Lens' MsgSelectData StreamName
-msgSelectStreamName = lens _msgSelectStreamName (\s v -> s {_msgSelectStreamName = v})
+msgSelectStreamNameL :: Lens' MsgSelectData StreamName
+msgSelectStreamNameL = lens msgSelectStreamName (\s v -> s {msgSelectStreamName = v})
 
 data LoginFormData = LoginFormData
-  { _loginServer :: Text,
-    _loginBeamtime :: Text,
-    _loginInstanceId :: Text,
-    _loginPipelineStep :: Text,
-    _loginBeamline :: Text,
-    _loginDataSource :: Text
+  { loginServer :: Text,
+    loginBeamtime :: Text,
+    loginInstanceId :: Text,
+    loginPipelineStep :: Text,
+    loginBeamline :: Text,
+    loginDataSource :: Text
   }
   deriving (Show)
 
-loginServer :: Lens' LoginFormData Text
-loginServer = lens _loginServer (\s v -> s {_loginServer = v})
+loginServerL :: Lens' LoginFormData Text
+loginServerL = lens loginServer (\s v -> s {loginServer = v})
 
-loginBeamtime :: Lens' LoginFormData Text
-loginBeamtime = lens _loginBeamtime (\s v -> s {_loginBeamtime = v})
+loginBeamtimeL :: Lens' LoginFormData Text
+loginBeamtimeL = lens loginBeamtime (\s v -> s {loginBeamtime = v})
 
-loginDataSource :: Lens' LoginFormData Text
-loginDataSource = lens _loginDataSource (\s v -> s {_loginDataSource = v})
+loginDataSourceL :: Lens' LoginFormData Text
+loginDataSourceL = lens loginDataSource (\s v -> s {loginDataSource = v})
 
-loginInstanceId :: Lens' LoginFormData Text
-loginInstanceId = lens _loginInstanceId (\s v -> s {_loginInstanceId = v})
+loginInstanceIdL :: Lens' LoginFormData Text
+loginInstanceIdL = lens loginInstanceId (\s v -> s {loginInstanceId = v})
 
-loginPipelineStep :: Lens' LoginFormData Text
-loginPipelineStep = lens _loginPipelineStep (\s v -> s {_loginPipelineStep = v})
+loginPipelineStepL :: Lens' LoginFormData Text
+loginPipelineStepL = lens loginPipelineStep (\s v -> s {loginPipelineStep = v})
 
-loginBeamline :: Lens' LoginFormData Text
-loginBeamline = lens _loginBeamline (\s v -> s {_loginBeamline = v})
+loginBeamlineL :: Lens' LoginFormData Text
+loginBeamlineL = lens loginBeamline (\s v -> s {loginBeamline = v})
 
-data LoginData = LoginData {_loginForm :: Form LoginFormData InspectorEvent InspectorResourceName}
+data LoginData = LoginData {loginForm :: Form LoginFormData InspectorEvent InspectorResourceName}
 
-loginForm :: Lens' LoginData (Form LoginFormData InspectorEvent InspectorResourceName)
-loginForm = lens _loginForm (\s v -> s {_loginForm = v})
+loginFormL :: Lens' LoginData (Form LoginFormData InspectorEvent InspectorResourceName)
+loginFormL = lens loginForm (\s v -> s {loginForm = v})
 
 data AppState
   = StreamSelect StreamSelectData
   | MsgSelect MsgSelectData
   | Login LoginData
 
-_StreamSelect :: Prism' AppState StreamSelectData
-_StreamSelect =
+_StreamSelectL :: Prism' AppState StreamSelectData
+_StreamSelectL =
   prism'
     StreamSelect
     (\case StreamSelect sub -> Just sub; _ -> Nothing)
 
-_MsgSelect :: Prism' AppState MsgSelectData
-_MsgSelect =
+_MsgSelectL :: Prism' AppState MsgSelectData
+_MsgSelectL =
   prism'
     MsgSelect
     (\case MsgSelect sub -> Just sub; _ -> Nothing)
 
-_Login :: Prism' AppState LoginData
-_Login =
+_LoginL :: Prism' AppState LoginData
+_LoginL =
   prism'
     Login
     (\case Login sub -> Just sub; _ -> Nothing)
