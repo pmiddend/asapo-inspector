@@ -5,7 +5,7 @@
 {-# OPTIONS_GHC -Wno-unrecognised-pragmas #-}
 
 module AsapoInspector.Types
-  ( BrickResourceName (..),
+  ( InspectorResourceName (..),
     AppState (..),
     _StreamSelect,
     _MsgSelect,
@@ -93,7 +93,7 @@ siLastEntry = lens _siLastEntry (\s v -> s {_siLastEntry = v})
 siSize :: Lens' SizedStreamInfo Int
 siSize = lens _siSize (\s v -> s {_siSize = v})
 
-data BrickResourceName
+data InspectorResourceName
   = InspectorResourceStreamList
   | InspectorResourceMsgList
   | InspectorLoginName
@@ -104,7 +104,7 @@ data BrickResourceName
 
 newtype ColumnWidths = ColumnWidths [ColWidth]
 
-type StreamListWidget = MixedTabularList BrickResourceName SizedStreamInfo ColumnWidths
+type StreamListWidget = MixedTabularList InspectorResourceName SizedStreamInfo ColumnWidths
 
 data StreamSelectData = StreamSelectData
   { _streamSelectListWidget :: StreamListWidget,
@@ -116,7 +116,7 @@ data StreamSelectData = StreamSelectData
 streamSelectListWidget :: Lens' StreamSelectData StreamListWidget
 streamSelectListWidget = lens _streamSelectListWidget (\s v -> s {_streamSelectListWidget = v})
 
-streamListUnderlying :: Lens' StreamListWidget (GenericList BrickResourceName Seq.Seq SizedStreamInfo)
+streamListUnderlying :: Lens' StreamListWidget (GenericList InspectorResourceName Seq.Seq SizedStreamInfo)
 streamListUnderlying = lens getter setter
   where
     getter MixedTabularList {list} = list
@@ -132,7 +132,7 @@ streamSelectLoginData :: Lens' StreamSelectData LoginFormData
 streamSelectLoginData = lens _streamSelectLoginFormData (\s v -> s {_streamSelectLoginFormData = v})
 
 data MsgSelectData = MsgSelectData
-  { _msgSelectListWidget :: GenericList BrickResourceName V.Vector MessageMeta,
+  { _msgSelectListWidget :: GenericList InspectorResourceName V.Vector MessageMeta,
     _msgSelectLogMessage :: Text,
     _msgSelectPreviousStream :: StreamSelectData,
     _msgSelectConsumer :: Consumer,
@@ -140,7 +140,7 @@ data MsgSelectData = MsgSelectData
     _msgSelectStreamName :: StreamName
   }
 
-msgSelectListWidget :: Lens' MsgSelectData (GenericList BrickResourceName V.Vector MessageMeta)
+msgSelectListWidget :: Lens' MsgSelectData (GenericList InspectorResourceName V.Vector MessageMeta)
 msgSelectListWidget = lens _msgSelectListWidget (\s v -> s {_msgSelectListWidget = v})
 
 msgSelectLogMessage :: Lens' MsgSelectData Text
@@ -186,9 +186,9 @@ loginPipelineStep = lens _loginPipelineStep (\s v -> s {_loginPipelineStep = v})
 loginBeamline :: Lens' LoginFormData Text
 loginBeamline = lens _loginBeamline (\s v -> s {_loginBeamline = v})
 
-data LoginData = LoginData {_loginForm :: Form LoginFormData InspectorEvent BrickResourceName}
+data LoginData = LoginData {_loginForm :: Form LoginFormData InspectorEvent InspectorResourceName}
 
-loginForm :: Lens' LoginData (Form LoginFormData InspectorEvent BrickResourceName)
+loginForm :: Lens' LoginData (Form LoginFormData InspectorEvent InspectorResourceName)
 loginForm = lens _loginForm (\s v -> s {_loginForm = v})
 
 data AppState

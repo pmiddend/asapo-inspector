@@ -16,9 +16,9 @@ import Asapo.Either.Consumer (MessageMeta (messageMetaId, messageMetaSize), getN
 import Asapo.Producer
 import AsapoInspector.Types
   ( AppState (Login, MsgSelect, StreamSelect),
-    BrickResourceName (InspectorLoginBeamtime, InspectorLoginDataSource, InspectorLoginName, InspectorResourceMsgList, InspectorResourceStreamList, InspectorViewViewport),
     ColumnWidths (ColumnWidths),
     InspectorEvent,
+    InspectorResourceName (InspectorLoginBeamtime, InspectorLoginDataSource, InspectorLoginName, InspectorResourceMsgList, InspectorResourceStreamList, InspectorViewViewport),
     LoginData (LoginData),
     LoginFormData (LoginFormData, _loginBeamline, _loginBeamtime, _loginDataSource, _loginInstanceId, _loginPipelineStep, _loginServer),
     MsgSelectData (MsgSelectData, _msgSelectConsumer, _msgSelectListWidget, _msgSelectLogMessage, _msgSelectPreviousStream, _msgSelectSelected, _msgSelectStreamName),
@@ -104,7 +104,7 @@ import System.IO (IO)
 import Text.Show (Show (show))
 import Prelude (Maybe (Just, Nothing), fromIntegral, (+))
 
-mkForm :: LoginFormData -> Form LoginFormData e BrickResourceName
+mkForm :: LoginFormData -> Form LoginFormData e InspectorResourceName
 mkForm =
   let label s w = padBottom (Pad 1) $ (vLimit 1 $ hLimit 15 $ str s <+> fill ' ') <+> w
    in newForm
@@ -145,7 +145,7 @@ main = do
   parsedOpts <- Opt.execParser opts
   realMain parsedOpts
 
-type InspectorWidget = Widget BrickResourceName
+type InspectorWidget = Widget InspectorResourceName
 
 inspectorAttrHeaderLine :: AttrName
 inspectorAttrHeaderLine = attrName "header-line"
@@ -181,7 +181,7 @@ brickDraw (StreamSelect d) =
           2 -> padRight Max (txt (if streamInfo ^. siFinished then "☑️" else " ")) <+> str " "
           3 -> padRight Max (txt (formatTimeDefault (streamInfo ^. siCreated))) <+> str " "
           _ -> padRight Max (txt (formatTimeDefault (streamInfo ^. siLastEntry))) <+> str " "
-      colHdr :: MixedColHdr BrickResourceName ColumnWidths
+      colHdr :: MixedColHdr InspectorResourceName ColumnWidths
       colHdr =
         MixedColHdr
           { draw = \_focused (MColC (Ix columnIdx)) -> withAttr inspectorAttrColumnHeader case columnIdx of
@@ -243,13 +243,13 @@ brickDraw (Login (LoginData formData)) =
       footline = Widgets.padTop (Pad 1) (Widgets.txt "Press Enter to continue or Esc to exit.")
    in [vCenter $ hCenter $ hLimit 50 $ border $ headline <=> renderForm formData <=> footline]
 
-brickChooseCursor :: AppState -> [CursorLocation BrickResourceName] -> Maybe (CursorLocation BrickResourceName)
+brickChooseCursor :: AppState -> [CursorLocation InspectorResourceName] -> Maybe (CursorLocation InspectorResourceName)
 brickChooseCursor _state _locations = Nothing
 
 formatTime' :: (FormatTime t) => String -> t -> Text
 formatTime' formatString timeValue = pack (formatTime defaultTimeLocale formatString timeValue)
 
-brickHandleEventStreamList :: BrickEvent BrickResourceName e -> StreamSelectData -> EventM BrickResourceName AppState ()
+brickHandleEventStreamList :: BrickEvent InspectorResourceName e -> StreamSelectData -> EventM InspectorResourceName AppState ()
 brickHandleEventStreamList (VtyEvent (EvKey KEsc _)) streamSelectData = do
   liftIO (freeConsumer (streamSelectData ^. streamSelectConsumer))
   halt
@@ -323,7 +323,7 @@ getSizedStreamList consumer = do
           )
   mapM makeSized streams
 
-brickHandleEventMsgList :: BrickEvent BrickResourceName e -> MsgSelectData -> EventM BrickResourceName AppState ()
+brickHandleEventMsgList :: BrickEvent InspectorResourceName e -> MsgSelectData -> EventM InspectorResourceName AppState ()
 brickHandleEventMsgList (VtyEvent (EvKey KEsc _)) msgSelectData = do
   liftIO (freeConsumer (msgSelectData ^. msgSelectConsumer))
   halt
@@ -382,7 +382,7 @@ initializeStreamSelect server'@(ServerName serverText) beamtime'@(Beamtime beamt
               }
         }
 
-brickHandleEventLogin :: Options -> BrickEvent BrickResourceName InspectorEvent -> LoginData -> EventM BrickResourceName AppState ()
+brickHandleEventLogin :: Options -> BrickEvent InspectorResourceName InspectorEvent -> LoginData -> EventM InspectorResourceName AppState ()
 brickHandleEventLogin _options (VtyEvent (EvKey KEsc _)) _loginData = halt
 brickHandleEventLogin options (VtyEvent (EvKey KEnter _)) loginData = do
   let formState' :: LoginFormData
@@ -399,7 +399,7 @@ brickHandleEventLogin options (VtyEvent (EvKey KEnter _)) loginData = do
   put newState
 brickHandleEventLogin _options e _loginData = zoom (_Login . loginForm) (handleFormEvent e)
 
-brickHandleEvent :: Options -> BrickEvent BrickResourceName InspectorEvent -> EventM BrickResourceName AppState ()
+brickHandleEvent :: Options -> BrickEvent InspectorResourceName InspectorEvent -> EventM InspectorResourceName AppState ()
 brickHandleEvent options event = do
   currentState <- get
   case currentState of
@@ -438,7 +438,7 @@ widthsPerRow = WsPerR \(ColumnWidths columnWidths) _streamInfo -> columnWidths
 listWidgetFromStreams :: [SizedStreamInfo] -> StreamListWidget
 listWidgetFromStreams streams = mixedTabularList InspectorResourceStreamList (Seq.fromList streams) (LstItmH 1) widthsPerRowKind widthsPerRow
 
-brickStartEvent :: EventM BrickResourceName AppState ()
+brickStartEvent :: EventM InspectorResourceName AppState ()
 brickStartEvent = pure ()
 
 runBrick :: Options -> IO ()
