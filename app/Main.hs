@@ -11,17 +11,17 @@
 
 module Main (main) where
 
-import Asapo.Consumer (Consumer, FilesystemFlag (WithoutFilesystem), MessageMeta (MessageMeta), ServerName (ServerName), SourcePath (SourcePath), StreamFilter (FilterAllStreams), createConsumer, freeConsumer, getCurrentSize, getStreamList, withGroupId)
+import Asapo.Consumer (Consumer, FilesystemFlag (WithoutFilesystem), MessageMeta (MessageMeta), ServerName (ServerName), SourcePath (SourcePath), StreamFilter (FilterAllStreams), createConsumer, freeConsumer, getCurrentSize, getMessageMetaAndDataById, getStreamList, withGroupId)
 import Asapo.Either.Consumer (MessageMeta (messageMetaId, messageMetaSize), getNextMessageMeta)
 import Asapo.Producer
 import AsapoInspector.Types
   ( AppState (Login, MsgSelect, StreamSelect),
-    BrickResourceName (InspectorLoginBeamtime, InspectorLoginDataSource, InspectorLoginName, InspectorResourceMsgList, InspectorResourceStreamList),
+    BrickResourceName (InspectorLoginBeamtime, InspectorLoginDataSource, InspectorLoginName, InspectorResourceMsgList, InspectorResourceStreamList, InspectorViewViewport),
     ColumnWidths (ColumnWidths),
     InspectorEvent,
     LoginData (LoginData),
     LoginFormData (LoginFormData, _loginBeamline, _loginBeamtime, _loginDataSource, _loginInstanceId, _loginPipelineStep, _loginServer),
-    MsgSelectData (MsgSelectData, _msgSelectConsumer, _msgSelectListWidget, _msgSelectLogMessage, _msgSelectPreviousStream),
+    MsgSelectData (MsgSelectData, _msgSelectConsumer, _msgSelectListWidget, _msgSelectLogMessage, _msgSelectPreviousStream, _msgSelectSelected, _msgSelectStreamName),
     SizedStreamInfo (..),
     StreamListWidget,
     StreamSelectData (StreamSelectData, _streamSelectConsumer, _streamSelectListWidget, _streamSelectLogMessage, _streamSelectLoginFormData),
@@ -32,9 +32,12 @@ import AsapoInspector.Types
     loginInstanceId,
     loginPipelineStep,
     loginServer,
+    msgSelectConsumer,
     msgSelectListWidget,
     msgSelectLogMessage,
     msgSelectPreviousStream,
+    msgSelectSelected,
+    msgSelectStreamName,
     siCreated,
     siFinished,
     siLastEntry,
@@ -49,7 +52,7 @@ import AsapoInspector.Types
     _MsgSelect,
     _StreamSelect,
   )
-import Brick (App (App, appAttrMap, appChooseCursor, appDraw, appHandleEvent, appStartEvent), AttrMap, AttrName, BrickEvent (VtyEvent), CursorLocation, EventM, Widget, attrName, get, halt, on, put, style)
+import Brick (App (App, appAttrMap, appChooseCursor, appDraw, appHandleEvent, appStartEvent), AttrMap, AttrName, BrickEvent (VtyEvent), CursorLocation, EventM, ViewportType (Vertical), Widget, attrName, get, halt, on, put, style)
 import Brick.AttrMap (attrMap)
 import Brick.Forms (Form, editTextField, formState, handleFormEvent, newForm, renderForm, (@@=))
 import Brick.Main (defaultMain)
@@ -66,6 +69,9 @@ import Control.Monad (mapM, void)
 import Control.Monad.IO.Class (MonadIO (liftIO))
 import Control.Monad.Loops (unfoldM)
 import Data.Bool (Bool (True))
+import Data.ByteString qualified as BS
+import Data.ByteString.Char8 qualified as BS8
+import Data.Char (chr, isAscii)
 import Data.Either (Either (Left, Right))
 import Data.Foldable (foldMap)
 import Data.Function (id, ($), (.))
@@ -78,6 +84,7 @@ import Data.Sequence qualified as Seq
 import Data.String (String)
 import Data.Text (Text, null, pack)
 import Data.Text qualified as Text
+import Data.Text.Encoding qualified as TE
 import Data.Time (FormatTime, TimeLocale, UTCTime, defaultTimeLocale, getCurrentTime)
 import Data.Time.Format (formatTime)
 import Data.Vector qualified as V
@@ -87,13 +94,14 @@ import Graphics.Vty.Attributes (defAttr)
 import Lens.Micro (to, (%~), (&), (^.), (^?))
 import Lens.Micro.Pro (from, packed, view, (.=), _Show)
 import Network.BSD (getHostName)
+import Numeric (showHex)
 import Options.Applicative qualified as Opt
 import Paths_asapo_inspector (version)
 import Safe (maximumBound)
 import System.Environment (getEnvironment)
 import System.IO (IO)
 import Text.Show (Show (show))
-import Prelude (Maybe (Just, Nothing), (+))
+import Prelude (Maybe (Just, Nothing), fromIntegral, (+))
 
 mkForm :: LoginFormData -> Form LoginFormData e BrickResourceName
 mkForm =
@@ -156,6 +164,9 @@ toText = pack . show
 formatTimeText :: (FormatTime a) => TimeLocale -> String -> a -> Text
 formatTimeText locale s = pack . formatTime locale s
 
+binaryToAscii :: BS.ByteString -> Text
+binaryToAscii = TE.decodeASCII . BS.concatMap (\c -> if isAscii (chr (fromIntegral c)) then BS.singleton c else BS8.pack ("0x" <> showHex c ""))
+
 brickDraw :: AppState -> [InspectorWidget]
 brickDraw (StreamSelect d) =
   let streamNameToText :: StreamName -> Text
@@ -205,8 +216,13 @@ brickDraw (MsgSelect d) =
          in if isSelected
               then withAttr inspectorAttrFocusedListItem (Widgets.txtWrap title)
               else Widgets.txt title
+      listOrContent =
+        case d ^. msgSelectSelected of
+          Just (_meta, data') ->
+            viewport InspectorViewViewport Vertical (txt (binaryToAscii data'))
+          Nothing -> renderList renderListItem True (d ^. msgSelectListWidget)
    in [ withAttr inspectorAttrHeaderLine (Widgets.txtWrap (toText (V.length (d ^. msgSelectListWidget . listElementsL)) <> " msg(s)"))
-          <=> renderList renderListItem True (d ^. msgSelectListWidget)
+          <=> listOrContent
           <=> ( withAttr inspectorAttrFooterLine (Widgets.txtWrap "[r] reload list | [esc] back")
                   <+> withAttr
                     inspectorAttrFooterLine
@@ -260,7 +276,9 @@ brickHandleEventStreamList (VtyEvent (EvKey KEnter _)) streamSelectData =
                 { _msgSelectListWidget = list InspectorResourceMsgList (V.fromList messages) 1,
                   _msgSelectLogMessage = "[" <> formatTime' "%H:%M:%S" currentTime <> "] loaded",
                   _msgSelectPreviousStream = streamSelectData,
-                  _msgSelectConsumer = consumer
+                  _msgSelectConsumer = consumer,
+                  _msgSelectSelected = Nothing,
+                  _msgSelectStreamName = selectedStream ^. siName
                 }
             )
         )
@@ -303,6 +321,18 @@ getSizedStreamList consumer = do
 
 brickHandleEventMsgList :: BrickEvent BrickResourceName e -> MsgSelectData -> EventM BrickResourceName AppState ()
 brickHandleEventMsgList (VtyEvent (EvKey KEsc _)) msgSelectData = put (StreamSelect (msgSelectData ^. msgSelectPreviousStream))
+brickHandleEventMsgList (VtyEvent (EvKey KEnter _)) msgSelectData = do
+  case msgSelectData ^? msgSelectListWidget . listSelectedElementL of
+    Nothing -> pure ()
+    Just msg -> do
+      metaAndData <-
+        liftIO
+          ( getMessageMetaAndDataById
+              (msgSelectData ^. msgSelectConsumer)
+              (msgSelectData ^. msgSelectStreamName)
+              (msg ^. to messageMetaId)
+          )
+      _MsgSelect . msgSelectSelected .= Just metaAndData
 brickHandleEventMsgList (VtyEvent e) _msgSelectData = zoom (_MsgSelect . msgSelectListWidget) (handleListEvent e)
 brickHandleEventMsgList _event _msgSelectData = pure ()
 

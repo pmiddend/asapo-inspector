@@ -19,6 +19,8 @@ module AsapoInspector.Types
     msgSelectLogMessage,
     msgSelectPreviousStream,
     msgSelectConsumer,
+    msgSelectSelected,
+    msgSelectStreamName,
     LoginData (..),
     LoginFormData (..),
     loginForm,
@@ -49,6 +51,7 @@ import Asapo.Either.Common (MessageId, StreamName)
 import Brick.Forms (Form)
 import Brick.Widgets.List (GenericList)
 import Brick.Widgets.TabularList.Mixed (ColWidth, MixedTabularList (MixedTabularList, list))
+import Data.ByteString qualified as BS
 import Data.Sequence qualified as Seq
 import Data.Text (Text)
 import Data.Time (UTCTime)
@@ -96,6 +99,7 @@ data BrickResourceName
   | InspectorLoginName
   | InspectorLoginBeamtime
   | InspectorLoginDataSource
+  | InspectorViewViewport
   deriving (Eq, Ord, Show)
 
 newtype ColumnWidths = ColumnWidths [ColWidth]
@@ -131,7 +135,9 @@ data MsgSelectData = MsgSelectData
   { _msgSelectListWidget :: GenericList BrickResourceName V.Vector MessageMeta,
     _msgSelectLogMessage :: Text,
     _msgSelectPreviousStream :: StreamSelectData,
-    _msgSelectConsumer :: Consumer
+    _msgSelectConsumer :: Consumer,
+    _msgSelectSelected :: Maybe (MessageMeta, BS.ByteString),
+    _msgSelectStreamName :: StreamName
   }
 
 msgSelectListWidget :: Lens' MsgSelectData (GenericList BrickResourceName V.Vector MessageMeta)
@@ -145,6 +151,12 @@ msgSelectPreviousStream = lens _msgSelectPreviousStream (\s v -> s {_msgSelectPr
 
 msgSelectConsumer :: Lens' MsgSelectData Consumer
 msgSelectConsumer = lens _msgSelectConsumer (\s v -> s {_msgSelectConsumer = v})
+
+msgSelectSelected :: Lens' MsgSelectData (Maybe (MessageMeta, BS.ByteString))
+msgSelectSelected = lens _msgSelectSelected (\s v -> s {_msgSelectSelected = v})
+
+msgSelectStreamName :: Lens' MsgSelectData StreamName
+msgSelectStreamName = lens _msgSelectStreamName (\s v -> s {_msgSelectStreamName = v})
 
 data LoginFormData = LoginFormData
   { _loginServer :: Text,
