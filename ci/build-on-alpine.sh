@@ -17,6 +17,9 @@ git clone -b branch-with-all-alpine-fixes https://gitlab.desy.de/asapo/asapo.git
 cp docker-build/build-asapo-alpine.sh asapo/
 cd asapo
 
+curl --location --output user-ptr.patch https://gitlab.desy.de/asapo/asapo/commit/1f714c27eb12b32a330d28f9f09022641084a638.diff
+git apply user-ptr.patch
+
 ./build-asapo-alpine.sh
 
 cd ..
