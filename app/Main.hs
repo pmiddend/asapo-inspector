@@ -1,27 +1,26 @@
 {-# LANGUAGE BlockArguments #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# HLINT ignore "Move brackets to avoid $" #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# OPTIONS_GHC -Wno-unrecognised-pragmas #-}
 
-{-# HLINT ignore "Move brackets to avoid $" #-}
-
 module Main (main) where
 
-import Asapo.Consumer (Consumer, FilesystemFlag (WithoutFilesystem), MessageMeta (MessageMeta), ServerName (ServerName), SourcePath (SourcePath), StreamFilter (FilterAllStreams), createConsumer, freeConsumer, getCurrentSize, getMessageMetaAndDataById, getStreamList, withGroupId)
+import Asapo.Consumer (Consumer, FilesystemFlag (WithoutFilesystem), MessageMeta (MessageMeta), ServerName (ServerName), SourcePath (SourcePath), StreamFilter (FilterAllStreams), createConsumer, freeConsumer, getCurrentSize, getMessageDataById, getMessageMetaAndDataById, getStreamList, withGroupId)
 import Asapo.Either.Consumer (MessageMeta (messageMetaId, messageMetaSize), getNextMessageMeta)
 import Asapo.Producer
 import AsapoInspector.Types
   ( AppState (Login, MsgSelect, StreamSelect),
     ColumnWidths (ColumnWidths),
     InspectorEvent,
-    InspectorResourceName (InspectorLoginBeamtime, InspectorLoginDataSource, InspectorLoginName, InspectorResourceMsgList, InspectorResourceStreamList, InspectorViewViewport),
+    InspectorResourceName (InspectorLoginBeamtime, InspectorLoginDataSource, InspectorLoginName, InspectorOpenInProgramEdit, InspectorResourceMsgList, InspectorResourceStreamList, InspectorViewViewport),
     LoginData (LoginData),
     LoginFormData (LoginFormData, loginBeamline, loginBeamtime, loginDataSource, loginInstanceId, loginPipelineStep, loginServer),
-    MsgSelectData (MsgSelectData, msgSelectConsumer, msgSelectListWidget, msgSelectLogMessage, msgSelectPreviousStream, msgSelectSelected, msgSelectStreamName),
+    MsgSelectData (MsgSelectData, msgSelectConsumer, msgSelectListWidget, msgSelectLogMessage, msgSelectPreviousStream, msgSelectProgramInput, msgSelectSelected, msgSelectStreamName),
     SizedStreamInfo (..),
     StreamListWidget,
     StreamSelectData (StreamSelectData, streamSelectConsumer, streamSelectListWidget, streamSelectLogMessage, streamSelectLoginFormData),
@@ -36,6 +35,7 @@ import AsapoInspector.Types
     msgSelectListWidgetL,
     msgSelectLogMessageL,
     msgSelectPreviousStreamL,
+    msgSelectProgramInputL,
     msgSelectSelectedL,
     msgSelectStreamNameL,
     siCreatedL,
@@ -52,7 +52,7 @@ import AsapoInspector.Types
     _MsgSelectL,
     _StreamSelectL,
   )
-import Brick (App (App, appAttrMap, appChooseCursor, appDraw, appHandleEvent, appStartEvent), AttrMap, AttrName, BrickEvent (VtyEvent), CursorLocation, EventM, ViewportType (Vertical), Widget, attrName, get, halt, on, put, style)
+import Brick (App (App, appAttrMap, appChooseCursor, appDraw, appHandleEvent, appStartEvent), AttrMap, AttrName, BrickEvent (VtyEvent), CursorLocation, EventM, ViewportType (Vertical), Widget, attrName, get, halt, on, put, showCursorNamed, style, suspendAndResume')
 import Brick.AttrMap (attrMap)
 import Brick.Forms (Form, editTextField, formState, handleFormEvent, newForm, renderForm, (@@=))
 import Brick.Main (defaultMain)
@@ -61,7 +61,7 @@ import Brick.Util (bg)
 import Brick.Widgets.Border (border, hBorder)
 import Brick.Widgets.Center (hCenter, vCenter)
 import Brick.Widgets.Core as Widgets
-import Brick.Widgets.Edit (editAttr, editFocusedAttr)
+import Brick.Widgets.Edit (editAttr, editFocusedAttr, editorText, getEditContents, handleEditorEvent, renderEditor)
 import Brick.Widgets.List (GenericList (listSelected), handleListEvent, list, listElements, listElementsL, listMoveTo, listSelectedElementL, renderList)
 import Brick.Widgets.TabularList.Mixed (AvailWidth (AvlW), ColHdrHeight (ColHdrH), ColWidth (ColW), Index (Ix), ListFocused (LstFcs), ListItemHeight (LstItmH), MixedColCtxt (MColC), MixedColHdr (MixedColHdr, draw, height, widths), MixedCtxt (MxdCtxt), MixedRenderers (MixedRenderers, cell, colHdr, colHdrRowHdr, rowHdr), WidthsPerRow (WsPerR), WidthsPerRowKind (WsPerRK), handleMixedListEvent, mixedTabularList, renderMixedTabularList)
 import Control.Applicative (pure, (<*>), (<|>))
@@ -90,17 +90,21 @@ import Data.Time (FormatTime, TimeLocale, UTCTime, defaultTimeLocale, getCurrent
 import Data.Time.Format (formatTime)
 import Data.Vector qualified as V
 import Data.Version (showVersion)
+import Data.Word (Word64)
 import Graphics.Vty (Event (EvKey), Key (KBS, KChar, KEnter, KEsc), black, blue, bold, brightBlue, white, withForeColor, yellow)
 import Graphics.Vty.Attributes (defAttr)
 import Lens.Micro (to, (%~), (&), (^.), (^?), _1)
-import Lens.Micro.Pro (from, packed, view, (.=), _Show)
+import Lens.Micro.Pro (from, packed, view, (.=), _Just, _Show)
 import Network.BSD (getHostName)
 import Numeric (showHex)
 import Options.Applicative qualified as Opt
 import Paths_asapo_inspector (version)
 import Safe (maximumBound)
+import System.Directory (getTemporaryDirectory)
 import System.Environment (getEnvironment)
+import System.FilePath ((</>))
 import System.IO (IO)
+import System.Process (callCommand)
 import Text.Show (Show (show))
 import Prelude (Maybe (Just, Nothing), fromIntegral, (+))
 
@@ -162,6 +166,9 @@ inspectorAttrColumnHeader = attrName "column-header"
 toText :: (Show a) => a -> Text
 toText = pack . show
 
+messageIdToInt :: MessageId -> Word64
+messageIdToInt (MessageId i) = i
+
 formatTimeText :: (FormatTime a) => TimeLocale -> String -> a -> Text
 formatTimeText locale s = pack . formatTime locale s
 
@@ -222,21 +229,27 @@ brickDraw (MsgSelect d) =
           Just (_meta, data') ->
             viewport InspectorViewViewport Vertical (txt (binaryToAscii data'))
           Nothing -> renderList renderListItem True (d ^. msgSelectListWidgetL)
-      messageIdToInt (MessageId i) = i
       headerLine =
-        toText (V.length (d ^. msgSelectListWidgetL . listElementsL)) <> " msg(s)" <> maybe "" (\selected -> " | msg " <> toText (selected ^. _1 . to messageMetaId . to messageIdToInt)) (d ^. msgSelectSelectedL)
+        toText (V.length (d ^. msgSelectListWidgetL . listElementsL))
+          <> " msg(s)"
+          <> maybe "" (\selected -> " | msg " <> toText (selected ^. _1 . to messageMetaId . to messageIdToInt)) (d ^. msgSelectSelectedL)
+      footerLineBasic =
+        withAttr inspectorAttrFooterLine (Widgets.txtWrap "[o] open with...  [r] reload list  [backspace] back  [esc] exit")
+          <+> withAttr
+            inspectorAttrFooterLine
+            ( Widgets.txtWrap
+                ( if null (d ^. msgSelectLogMessageL)
+                    then "  "
+                    else d ^. msgSelectLogMessageL
+                )
+            )
+      footerLine =
+        case d ^. msgSelectProgramInputL of
+          Nothing -> footerLineBasic
+          Just programInputEditor -> txt "Open in > " <+> renderEditor (hBox . (txt <$>)) True programInputEditor
    in [ withAttr inspectorAttrHeaderLine (Widgets.txtWrap headerLine)
           <=> listOrContent
-          <=> ( withAttr inspectorAttrFooterLine (Widgets.txtWrap "[r] reload list | [esc] back")
-                  <+> withAttr
-                    inspectorAttrFooterLine
-                    ( Widgets.txtWrap
-                        ( if null (d ^. msgSelectLogMessageL)
-                            then "  "
-                            else d ^. msgSelectLogMessageL
-                        )
-                    )
-              )
+          <=> footerLine
       ]
 brickDraw (Login (LoginData formData)) =
   let headline = Widgets.padBottom (Pad 1) (Widgets.txt "Enter ASAP:O credentials.")
@@ -244,6 +257,7 @@ brickDraw (Login (LoginData formData)) =
    in [vCenter $ hCenter $ hLimit 50 $ border $ headline <=> renderForm formData <=> footline]
 
 brickChooseCursor :: AppState -> [CursorLocation InspectorResourceName] -> Maybe (CursorLocation InspectorResourceName)
+brickChooseCursor (MsgSelect _) locations = showCursorNamed InspectorOpenInProgramEdit locations
 brickChooseCursor _state _locations = Nothing
 
 formatTime' :: (FormatTime t) => String -> t -> Text
@@ -282,7 +296,8 @@ brickHandleEventStreamList (VtyEvent (EvKey KEnter _)) streamSelectData =
                   msgSelectPreviousStream = streamSelectData,
                   msgSelectConsumer = consumer,
                   msgSelectSelected = Nothing,
-                  msgSelectStreamName = selectedStream ^. siNameL
+                  msgSelectStreamName = selectedStream ^. siNameL,
+                  msgSelectProgramInput = Nothing
                 }
             )
         )
@@ -324,26 +339,63 @@ getSizedStreamList consumer = do
   mapM makeSized streams
 
 brickHandleEventMsgList :: BrickEvent InspectorResourceName e -> MsgSelectData -> EventM InspectorResourceName AppState ()
+brickHandleEventMsgList e@(VtyEvent (EvKey (KChar 'o') _)) msgSelectData = do
+  case msgSelectData ^. msgSelectProgramInputL of
+    Nothing ->
+      _MsgSelectL . msgSelectProgramInputL .= Just (editorText InspectorOpenInProgramEdit (Just 1) "")
+    Just _ ->
+      zoom (_MsgSelectL . msgSelectProgramInputL . _Just) (handleEditorEvent e)
 brickHandleEventMsgList (VtyEvent (EvKey KEsc _)) msgSelectData = do
-  liftIO (freeConsumer (msgSelectData ^. msgSelectConsumerL))
-  halt
-brickHandleEventMsgList (VtyEvent (EvKey KBS _)) msgSelectData =
+  case msgSelectData ^. msgSelectProgramInputL of
+    Nothing -> do
+      liftIO (freeConsumer (msgSelectData ^. msgSelectConsumerL))
+      halt
+    Just _ ->
+      _MsgSelectL . msgSelectProgramInputL .= Nothing
+brickHandleEventMsgList e@(VtyEvent (EvKey KBS _)) msgSelectData =
   case msgSelectData ^. msgSelectSelectedL of
-    Nothing -> put (StreamSelect (msgSelectData ^. msgSelectPreviousStreamL))
+    Nothing ->
+      case msgSelectData ^. msgSelectProgramInputL of
+        Nothing -> put (StreamSelect (msgSelectData ^. msgSelectPreviousStreamL))
+        Just _ -> zoom (_MsgSelectL . msgSelectProgramInputL . _Just) (handleEditorEvent e)
     Just _ -> _MsgSelectL . msgSelectSelectedL .= Nothing
-brickHandleEventMsgList (VtyEvent (EvKey KEnter _)) msgSelectData = do
-  case msgSelectData ^? msgSelectListWidgetL . listSelectedElementL of
-    Nothing -> pure ()
-    Just msg -> do
-      metaAndData <-
-        liftIO
-          ( getMessageMetaAndDataById
-              (msgSelectData ^. msgSelectConsumerL)
-              (msgSelectData ^. msgSelectStreamNameL)
-              (msg ^. to messageMetaId)
-          )
-      _MsgSelectL . msgSelectSelectedL .= Just metaAndData
-brickHandleEventMsgList (VtyEvent e) _msgSelectData = zoom (_MsgSelectL . msgSelectListWidgetL) (handleListEvent e)
+brickHandleEventMsgList (VtyEvent (EvKey KEnter _)) msgSelectData =
+  case msgSelectData ^. msgSelectProgramInputL of
+    Just programInput -> do
+      case msgSelectData ^? msgSelectListWidgetL . listSelectedElementL of
+        Nothing -> pure ()
+        Just msg -> do
+          tempDir <- liftIO getTemporaryDirectory
+          data' <-
+            liftIO
+              ( getMessageDataById
+                  (msgSelectData ^. msgSelectConsumerL)
+                  (msgSelectData ^. msgSelectStreamNameL)
+                  (msg ^. to messageMetaId)
+              )
+          currentTimeNumeric <- liftIO getCurrentTime
+          let tempFileName =
+                tempDir
+                  </> ("asapo-msg-" <> show (messageIdToInt (messageMetaId msg)) <> "-" <> formatTime defaultTimeLocale "%s%q" currentTimeNumeric)
+          liftIO (BS.writeFile tempFileName data')
+          suspendAndResume' (callCommand (Text.unpack (Text.concat (getEditContents programInput)) <> " " <> tempFileName))
+          _MsgSelectL . msgSelectProgramInputL .= Nothing
+    Nothing ->
+      case msgSelectData ^? msgSelectListWidgetL . listSelectedElementL of
+        Nothing -> pure ()
+        Just msg -> do
+          metaAndData <-
+            liftIO
+              ( getMessageMetaAndDataById
+                  (msgSelectData ^. msgSelectConsumerL)
+                  (msgSelectData ^. msgSelectStreamNameL)
+                  (msg ^. to messageMetaId)
+              )
+          _MsgSelectL . msgSelectSelectedL .= Just metaAndData
+brickHandleEventMsgList outer@(VtyEvent e) msgSelectData =
+  case msgSelectData ^. msgSelectProgramInputL of
+    Nothing -> zoom (_MsgSelectL . msgSelectListWidgetL) (handleListEvent e)
+    Just _ -> zoom (_MsgSelectL . msgSelectProgramInputL . _Just) (handleEditorEvent outer)
 brickHandleEventMsgList _event _msgSelectData = pure ()
 
 initializeStreamSelect :: (MonadIO m) => ServerName -> Beamtime -> DataSource -> InstanceId -> PipelineStep -> Beamline -> Token -> m AppState

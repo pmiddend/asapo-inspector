@@ -9,6 +9,7 @@ module AsapoInspector.Types
     AppState (..),
     _StreamSelectL,
     _MsgSelectL,
+    InspectorEditor,
     StreamSelectData (..),
     streamSelectListWidgetL,
     streamSelectLogMessageL,
@@ -21,6 +22,7 @@ module AsapoInspector.Types
     msgSelectConsumerL,
     msgSelectSelectedL,
     msgSelectStreamNameL,
+    msgSelectProgramInputL,
     LoginData (..),
     LoginFormData (..),
     loginFormL,
@@ -49,6 +51,7 @@ where
 import Asapo.Consumer (Consumer, MessageMeta)
 import Asapo.Either.Common (MessageId, StreamName)
 import Brick.Forms (Form)
+import Brick.Widgets.Edit (Editor)
 import Brick.Widgets.List (GenericList)
 import Brick.Widgets.TabularList.Mixed (ColWidth, MixedTabularList (MixedTabularList, list))
 import Data.ByteString qualified as BS
@@ -100,6 +103,7 @@ data InspectorResourceName
   | InspectorLoginBeamtime
   | InspectorLoginDataSource
   | InspectorViewViewport
+  | InspectorOpenInProgramEdit
   deriving (Eq, Ord, Show)
 
 newtype ColumnWidths = ColumnWidths [ColWidth]
@@ -131,13 +135,16 @@ streamSelectConsumerL = lens streamSelectConsumer (\s v -> s {streamSelectConsum
 streamSelectLoginDataL :: Lens' StreamSelectData LoginFormData
 streamSelectLoginDataL = lens streamSelectLoginFormData (\s v -> s {streamSelectLoginFormData = v})
 
+type InspectorEditor = Editor Text InspectorResourceName
+
 data MsgSelectData = MsgSelectData
   { msgSelectListWidget :: GenericList InspectorResourceName V.Vector MessageMeta,
     msgSelectLogMessage :: Text,
     msgSelectPreviousStream :: StreamSelectData,
     msgSelectConsumer :: Consumer,
     msgSelectSelected :: Maybe (MessageMeta, BS.ByteString),
-    msgSelectStreamName :: StreamName
+    msgSelectStreamName :: StreamName,
+    msgSelectProgramInput :: Maybe InspectorEditor
   }
 
 msgSelectListWidgetL :: Lens' MsgSelectData (GenericList InspectorResourceName V.Vector MessageMeta)
@@ -157,6 +164,9 @@ msgSelectSelectedL = lens msgSelectSelected (\s v -> s {msgSelectSelected = v})
 
 msgSelectStreamNameL :: Lens' MsgSelectData StreamName
 msgSelectStreamNameL = lens msgSelectStreamName (\s v -> s {msgSelectStreamName = v})
+
+msgSelectProgramInputL :: Lens' MsgSelectData (Maybe InspectorEditor)
+msgSelectProgramInputL = lens msgSelectProgramInput (\s v -> s {msgSelectProgramInput = v})
 
 data LoginFormData = LoginFormData
   { loginServer :: Text,
