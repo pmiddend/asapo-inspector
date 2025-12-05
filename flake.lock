@@ -6,11 +6,11 @@
         "simplon-stub": "simplon-stub"
       },
       "locked": {
-        "lastModified": 1763978305,
-        "narHash": "sha256-HyacSPDgdFt6NDn5tbtS1a5KoOLKxd/vikEBM6MCsHU=",
+        "lastModified": 1764944752,
+        "narHash": "sha256-vIxMYRFZjRVqGIIkiOWnXgHe22ay3/Y1hzRaY1FVB0U=",
         "ref": "refs/heads/main",
-        "rev": "99eb01c54bc44e961fc3fd00e2ee414c9bb3cbae",
-        "revCount": 13,
+        "rev": "f9b1d48585653e3470bc85825f51bc7d9b9c83dd",
+        "revCount": 15,
         "type": "git",
         "url": "https://gitlab.desy.de/philipp.middendorf/desy-flake"
       },
@@ -39,47 +39,47 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1751741127,
-        "narHash": "sha256-t75Shs76NgxjZSgvvZZ9qOmz5zuBE8buUaYD28BMTxg=",
+        "lastModified": 1764831616,
+        "narHash": "sha256-OtzF5wBvO0jgW1WW1rQU9cMGx7zuvkF7CAVJ1ypzkxA=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "29e290002bfff26af1db6f64d070698019460302",
+        "rev": "c97c47f2bac4fa59e2cbdeba289686ae615f8ed4",
         "type": "github"
       },
       "original": {
         "owner": "NixOS",
-        "ref": "nixos-25.05",
+        "ref": "nixos-25.11",
         "repo": "nixpkgs",
         "type": "github"
       }
     },
     "nixpkgs_2": {
       "locked": {
-        "lastModified": 1743367904,
-        "narHash": "sha256-sOos1jZGKmT6xxPvxGQyPTApOunXvScV4lNjBCXd/CI=",
+        "lastModified": 1764831616,
+        "narHash": "sha256-OtzF5wBvO0jgW1WW1rQU9cMGx7zuvkF7CAVJ1ypzkxA=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "7ffe0edc685f14b8c635e3d6591b0bbb97365e6c",
+        "rev": "c97c47f2bac4fa59e2cbdeba289686ae615f8ed4",
         "type": "github"
       },
       "original": {
         "id": "nixpkgs",
-        "ref": "nixos-24.11",
+        "ref": "nixos-25.11",
         "type": "indirect"
       }
     },
     "nixpkgs_3": {
       "locked": {
-        "lastModified": 1757810152,
-        "narHash": "sha256-Vp9K5ol6h0J90jG7Rm4RWZsCB3x7v5VPx588TQ1dkfs=",
+        "lastModified": 1764831616,
+        "narHash": "sha256-OtzF5wBvO0jgW1WW1rQU9cMGx7zuvkF7CAVJ1ypzkxA=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "9a094440e02a699be5c57453a092a8baf569bdad",
+        "rev": "c97c47f2bac4fa59e2cbdeba289686ae615f8ed4",
         "type": "github"
       },
       "original": {
         "id": "nixpkgs",
-        "ref": "nixos-25.05",
+        "ref": "nixos-25.11",
         "type": "indirect"
       }
     },
@@ -95,11 +95,11 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1744289673,
-        "narHash": "sha256-gV0odQHXKnu/P8gtOJR7qaR3QZbEDHxvLqN2Mf0LK6A=",
+        "lastModified": 1764942707,
+        "narHash": "sha256-Xym41VGAuMfcuR3QNwafBaLyuk921oUzloaL/5KozrY=",
         "owner": "pmiddend",
         "repo": "simplon-stub",
-        "rev": "d93b422e059c85fbd5b9191da69fa32f8c34575d",
+        "rev": "ace6a2249d9b950b591c50290bb9df1904e84c44",
         "type": "github"
       },
       "original": {

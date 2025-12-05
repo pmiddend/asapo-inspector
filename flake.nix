@@ -6,7 +6,7 @@
   description = "asapo-inspector";
 
   inputs = {
-    nixpkgs.url = "nixpkgs/nixos-25.05";
+    nixpkgs.url = "nixpkgs/nixos-25.11";
     flake-utils.url = "github:numtide/flake-utils";
     desy-flake.url = "git+https://gitlab.desy.de/philipp.middendorf/desy-flake";
   };
@@ -56,7 +56,6 @@
                 haskellPackages.haskell-language-server
                 cabal-install
                 haskellPackages.hlint
-                haskellPackages.apply-refact
                 # pkgs.libasapo-consumer
                 pkg-config
               ];
