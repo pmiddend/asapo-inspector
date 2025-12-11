@@ -1,8 +1,10 @@
 {-# LANGUAGE BlockArguments #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE LambdaCase #-}
 {-# HLINT ignore "Move brackets to avoid $" #-}
 {-# LANGUAGE NamedFieldPuns #-}
+{-# LANGUAGE OverloadedLists #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -11,7 +13,7 @@
 module Main (main) where
 
 import Asapo.Consumer (Consumer, FilesystemFlag (WithoutFilesystem), ServerName (ServerName), SourcePath (SourcePath), StreamFilter (FilterAllStreams), createConsumer, freeConsumer, getCurrentSize, getMessageDataById, getMessageMetaAndDataById, getStreamList, withGroupId)
-import Asapo.Either.Consumer (MessageMeta (messageMetaId, messageMetaSize, messageMetaTimestamp), getNextMessageMeta)
+import Asapo.Either.Consumer (MessageMeta (messageMetaId, messageMetaSize, messageMetaTimestamp), getNextAvailableMessageMeta)
 import Asapo.Producer
 import AsapoInspector.Types
   ( AppState (Login, MsgSelect, StreamSelect),
@@ -76,11 +78,12 @@ import Data.ByteString.Char8 qualified as BS8
 import Data.Char (chr, isAscii)
 import Data.Either (Either (Left, Right))
 import Data.Eq ((==))
-import Data.Foldable (foldMap)
+import Data.Foldable (foldMap, sum)
 import Data.Function (id, ($), (.))
 import Data.Functor ((<$>))
 import Data.Int (Int)
 import Data.List (length, lookup)
+import Data.List.NonEmpty qualified as NE
 import Data.Maybe (maybe)
 import Data.Ord (min)
 import Data.Semigroup (Semigroup ((<>)))
@@ -108,7 +111,7 @@ import System.FilePath ((</>))
 import System.IO (IO)
 import System.Process (callCommand)
 import Text.Show (Show (show))
-import Prelude (Maybe (Just, Nothing), fromIntegral, (+))
+import Prelude (Maybe (Just, Nothing), div, fromIntegral, (+), (-))
 
 mkForm :: LoginFormData -> Form LoginFormData e InspectorResourceName
 mkForm =
@@ -178,7 +181,7 @@ binaryToAscii :: BS.ByteString -> Text
 binaryToAscii = TE.decodeASCII . BS.concatMap (\c -> if isAscii (chr (fromIntegral c)) then BS.singleton c else BS8.pack ("0x" <> showHex c ""))
 
 formatTimeDefault :: UTCTime -> Text
-formatTimeDefault = formatTimeText defaultTimeLocale "%Y-%m-%d %H:%M:%s"
+formatTimeDefault = formatTimeText defaultTimeLocale "%Y-%m-%d %T.%q"
 
 streamNameToText :: StreamName -> Text
 streamNameToText (StreamName n) = n
@@ -298,7 +301,7 @@ formatTime' formatString timeValue = pack (formatTime defaultTimeLocale formatSt
 retrieveMessagesForStream :: (MonadIO m) => Consumer -> StreamName -> m [MessageMeta]
 retrieveMessagesForStream consumer stream = do
   liftIO $ withGroupId consumer \groupId -> unfoldM $ do
-    getNextResult <- getNextMessageMeta consumer stream groupId
+    getNextResult <- getNextAvailableMessageMeta consumer stream groupId
     case getNextResult of
       Left _ -> pure Nothing
       Right m -> pure (Just m)
@@ -307,11 +310,12 @@ listWidgetFromMsgs :: [MessageMeta] -> MsgListWidget
 listWidgetFromMsgs msgs = mixedTabularList InspectorResourceMsgList (Seq.fromList msgs) (LstItmH 1) widthsPerRowKind widthsPerRow
   where
     widthsPerRowKind :: WidthsPerRowKind MessageMeta ColumnWidths
-    widthsPerRowKind = WsPerRK \(AvlW _availableWidths) elements ->
-      ColumnWidths
-        [ ColW (maximumBound 5 ((+ 1) . Text.length . toText . messageIdToInt . messageMetaId <$> elements)),
-          ColW (maximumBound 5 ((+ 1) . Text.length . toText . messageMetaSize <$> elements)),
-          ColW 20
+    widthsPerRowKind = WsPerRK \availableWidths elements ->
+      widthHintsToActualWidths
+        availableWidths
+        [ WidthMinimum (maximumBound 5 ((+ 1) . Text.length . toText . messageIdToInt . messageMetaId <$> elements)),
+          WidthMinimum (maximumBound 5 ((+ 1) . Text.length . toText . messageMetaSize <$> elements)),
+          WidthMinimum 20
         ]
     widthsPerRow :: WidthsPerRow MessageMeta ColumnWidths
     widthsPerRow = WsPerR \(ColumnWidths columnWidths) _messageMeta -> columnWidths
@@ -536,17 +540,42 @@ brickAttrMap _ =
       (editFocusedAttr, black `on` yellow)
     ]
 
+data WidthHint = WidthExact !Int | WidthMinimum !Int
+  deriving (Show)
+
+widthHintSize :: WidthHint -> Int
+widthHintSize (WidthExact a) = a
+widthHintSize (WidthMinimum a) = a
+
+widthHintsToActualWidths :: AvailWidth -> NE.NonEmpty WidthHint -> ColumnWidths
+widthHintsToActualWidths (AvlW aw) hints =
+  let totalMinimum :: Int
+      totalMinimum = sum (widthHintSize <$> hints)
+      remainingSpace :: Int
+      remainingSpace = aw - totalMinimum
+      isMinimum (WidthMinimum _) = 1
+      isMinimum _ = 0
+      spacePerFlexible = remainingSpace `div` sum (isMinimum <$> hints)
+   in ColumnWidths $
+        NE.toList $
+          ( \case
+              WidthExact x -> ColW x
+              WidthMinimum x -> ColW (x + spacePerFlexible)
+          )
+            <$> hints
+
 listWidgetFromStreams :: [SizedStreamInfo] -> StreamListWidget
 listWidgetFromStreams streams = mixedTabularList InspectorResourceStreamList (Seq.fromList streams) (LstItmH 1) widthsPerRowKind widthsPerRow
   where
     widthsPerRowKind :: WidthsPerRowKind SizedStreamInfo ColumnWidths
-    widthsPerRowKind = WsPerRK \(AvlW _availableWidths) elements ->
-      ColumnWidths
-        [ ColW (maximumBound 5 (streamNameLen . view siNameL <$> elements)),
-          ColW (maximumBound 5 (view siSizeL <$> elements)),
-          ColW 6,
-          ColW 20,
-          ColW 20
+    widthsPerRowKind = WsPerRK \availableWidths elements ->
+      widthHintsToActualWidths
+        availableWidths
+        [ WidthMinimum (maximumBound 5 (streamNameLen . view siNameL <$> elements)),
+          WidthMinimum (maximumBound 5 (view siSizeL <$> elements)),
+          WidthMinimum 6,
+          WidthMinimum 20,
+          WidthMinimum 20
         ]
       where
         -- messageIdToString (MessageId i) = show i
