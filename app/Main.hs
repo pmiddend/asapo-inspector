@@ -75,6 +75,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BS8
 import Data.Char (chr, isAscii)
 import Data.Either (Either (Left, Right))
+import Data.Eq ((==))
 import Data.Foldable (foldMap)
 import Data.Function (id, ($), (.))
 import Data.Functor ((<$>))
@@ -179,11 +180,12 @@ binaryToAscii = TE.decodeASCII . BS.concatMap (\c -> if isAscii (chr (fromIntegr
 formatTimeDefault :: UTCTime -> Text
 formatTimeDefault = formatTimeText defaultTimeLocale "%Y-%m-%d %H:%M:%s"
 
+streamNameToText :: StreamName -> Text
+streamNameToText (StreamName n) = n
+
 brickDraw :: AppState -> [InspectorWidget]
 brickDraw (StreamSelect d) =
-  let streamNameToText :: StreamName -> Text
-      streamNameToText (StreamName n) = n
-      colHdr :: MixedColHdr InspectorResourceName ColumnWidths
+  let colHdr :: MixedColHdr InspectorResourceName ColumnWidths
       colHdr =
         MixedColHdr
           { draw = \_focused (MColC (Ix columnIdx)) -> withAttr inspectorAttrColumnHeader case columnIdx of
@@ -210,11 +212,16 @@ brickDraw (StreamSelect d) =
             colHdrRowHdr = Nothing
           }
       renderedStreamList = renderMixedTabularList renderers (LstFcs True) (d ^. streamSelectListWidgetL)
+      numberOfStreams = Seq.length (listElements (d ^. streamSelectListWidgetL . streamListUnderlyingL))
+      headerLine =
+        (d ^. streamSelectLoginDataL . loginDataSourceL)
+          <> " ► "
+          <> toText numberOfStreams
+          <> " stream"
+          <> if numberOfStreams == 1 then "" else "s"
    in [ withAttr
           inspectorAttrHeaderLine
-          ( Widgets.txtWrap
-              (toText (Seq.length (listElements (d ^. streamSelectListWidgetL . streamListUnderlyingL))) <> " stream(s)")
-          )
+          (Widgets.txtWrap headerLine)
           <=> renderedStreamList
           <=> (withAttr inspectorAttrFooterLine (Widgets.txtWrap "[ret] select | [r] reload list | [backspace] back | [esc] exit") <+> withAttr inspectorAttrFooterLine (Widgets.txtWrap (if null (d ^. streamSelectLogMessageL) then "  " else d ^. streamSelectLogMessageL)))
       ]
@@ -248,10 +255,16 @@ brickDraw (MsgSelect d) =
             viewport InspectorViewViewport Vertical (txt (binaryToAscii data'))
           Nothing ->
             renderMixedTabularList renderers (LstFcs True) (d ^. msgSelectListWidgetL)
+      numberOfMessages = Seq.length (listElements (d ^. msgSelectListWidgetL . msgListUnderlyingL))
       headerLine =
-        toText (Seq.length (listElements (d ^. msgSelectListWidgetL . msgListUnderlyingL)))
-          <> " msg(s)"
-          <> maybe "" (\selected -> " | msg " <> toText (selected ^. _1 . to messageMetaId . to messageIdToInt)) (d ^. msgSelectSelectedL)
+        (d ^. msgSelectPreviousStreamL . streamSelectLoginDataL . loginDataSourceL)
+          <> " ► "
+          <> d ^. msgSelectStreamNameL . to streamNameToText
+          <> " ► "
+          <> toText numberOfMessages
+          <> " msg"
+          <> (if numberOfMessages == 1 then "" else "s")
+          <> maybe "" (\selected -> " ► msg " <> toText (selected ^. _1 . to messageMetaId . to messageIdToInt)) (d ^. msgSelectSelectedL)
       footerLineBasic =
         withAttr inspectorAttrFooterLine (Widgets.txtWrap "[o] open with...  [r] reload list  [backspace] back  [esc] exit")
           <+> withAttr
