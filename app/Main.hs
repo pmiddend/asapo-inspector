@@ -282,6 +282,14 @@ brickChooseCursor _state _locations = Nothing
 formatTime' :: (FormatTime t) => String -> t -> Text
 formatTime' formatString timeValue = pack (formatTime defaultTimeLocale formatString timeValue)
 
+retrieveMessagesForStream :: (MonadIO m) => Consumer -> StreamName -> m [MessageMeta]
+retrieveMessagesForStream consumer stream = do
+  liftIO $ withGroupId consumer \groupId -> unfoldM $ do
+    getNextResult <- getNextMessageMeta consumer stream groupId
+    case getNextResult of
+      Left _ -> pure Nothing
+      Right m -> pure (Just m)
+
 listWidgetFromMsgs :: [MessageMeta] -> MsgListWidget
 listWidgetFromMsgs msgs = mixedTabularList InspectorResourceMsgList (Seq.fromList msgs) (LstItmH 1) widthsPerRowKind widthsPerRow
   where
@@ -312,11 +320,7 @@ brickHandleEventStreamList (VtyEvent (EvKey KEnter _)) streamSelectData =
     Nothing -> pure ()
     Just selectedStream -> do
       let consumer = streamSelectData ^. streamSelectConsumerL
-      messages <- liftIO $ withGroupId consumer \groupId -> unfoldM $ do
-        getNextResult <- getNextMessageMeta consumer (selectedStream ^. siNameL) groupId
-        case getNextResult of
-          Left _ -> pure Nothing
-          Right m -> pure (Just m)
+      messages <- retrieveMessagesForStream consumer (selectedStream ^. siNameL)
       currentTime <- liftIO getCurrentTime
 
       put
@@ -370,6 +374,23 @@ getSizedStreamList consumer = do
   mapM makeSized streams
 
 brickHandleEventMsgList :: BrickEvent InspectorResourceName e -> MsgSelectData -> EventM InspectorResourceName AppState ()
+brickHandleEventMsgList (VtyEvent (EvKey (KChar 'r') _)) msgSelectData = do
+  let consumer = msgSelectData ^. msgSelectConsumerL
+  messages <- retrieveMessagesForStream consumer (msgSelectData ^. msgSelectStreamNameL)
+  currentTime <- liftIO getCurrentTime
+  _MsgSelectL . msgSelectLogMessageL .= "[" <> formatTime' "%H:%M:%S" currentTime <> "] reloaded"
+  let currentList = msgSelectData ^. msgSelectListWidgetL . msgListUnderlyingL
+      previousIndex :: Maybe Int
+      previousIndex = listSelected currentList
+      newIndex :: Maybe Int
+      newIndex = min (length messages) <$> previousIndex
+      newList = listWidgetFromMsgs messages
+  _MsgSelectL
+    . msgSelectListWidgetL
+    .= ( case newIndex of
+           Nothing -> newList
+           Just newIndex' -> newList & msgListUnderlyingL %~ (newIndex' `listMoveTo`)
+       )
 brickHandleEventMsgList e@(VtyEvent (EvKey (KChar 'o') _)) msgSelectData = do
   case msgSelectData ^. msgSelectProgramInputL of
     Nothing ->
