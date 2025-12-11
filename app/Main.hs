@@ -10,8 +10,8 @@
 
 module Main (main) where
 
-import Asapo.Consumer (Consumer, FilesystemFlag (WithoutFilesystem), MessageMeta (MessageMeta), ServerName (ServerName), SourcePath (SourcePath), StreamFilter (FilterAllStreams), createConsumer, freeConsumer, getCurrentSize, getMessageDataById, getMessageMetaAndDataById, getStreamList, withGroupId)
-import Asapo.Either.Consumer (MessageMeta (messageMetaId, messageMetaSize), getNextMessageMeta)
+import Asapo.Consumer (Consumer, FilesystemFlag (WithoutFilesystem), ServerName (ServerName), SourcePath (SourcePath), StreamFilter (FilterAllStreams), createConsumer, freeConsumer, getCurrentSize, getMessageDataById, getMessageMetaAndDataById, getStreamList, withGroupId)
+import Asapo.Either.Consumer (MessageMeta (messageMetaId, messageMetaSize, messageMetaTimestamp), getNextMessageMeta)
 import Asapo.Producer
 import AsapoInspector.Types
   ( AppState (Login, MsgSelect, StreamSelect),
@@ -20,6 +20,7 @@ import AsapoInspector.Types
     InspectorResourceName (InspectorLoginBeamtime, InspectorLoginDataSource, InspectorLoginName, InspectorOpenInProgramEdit, InspectorResourceMsgList, InspectorResourceStreamList, InspectorViewViewport),
     LoginData (LoginData),
     LoginFormData (LoginFormData, loginBeamline, loginBeamtime, loginDataSource, loginInstanceId, loginPipelineStep, loginServer),
+    MsgListWidget,
     MsgSelectData (MsgSelectData, msgSelectConsumer, msgSelectListWidget, msgSelectLogMessage, msgSelectPreviousStream, msgSelectProgramInput, msgSelectSelected, msgSelectStreamName),
     SizedStreamInfo (..),
     StreamListWidget,
@@ -31,6 +32,7 @@ import AsapoInspector.Types
     loginInstanceIdL,
     loginPipelineStepL,
     loginServerL,
+    msgListUnderlyingL,
     msgSelectConsumerL,
     msgSelectListWidgetL,
     msgSelectLogMessageL,
@@ -62,7 +64,7 @@ import Brick.Widgets.Border (border, hBorder)
 import Brick.Widgets.Center (hCenter, vCenter)
 import Brick.Widgets.Core as Widgets
 import Brick.Widgets.Edit (editAttr, editFocusedAttr, editorText, getEditContents, handleEditorEvent, renderEditor)
-import Brick.Widgets.List (GenericList (listSelected), handleListEvent, list, listElements, listElementsL, listMoveTo, listSelectedElementL, renderList)
+import Brick.Widgets.List (GenericList (listSelected), handleListEvent, listElements, listMoveTo, listSelectedElementL)
 import Brick.Widgets.TabularList.Mixed (AvailWidth (AvlW), ColHdrHeight (ColHdrH), ColWidth (ColW), Index (Ix), ListFocused (LstFcs), ListItemHeight (LstItmH), MixedColCtxt (MColC), MixedColHdr (MixedColHdr, draw, height, widths), MixedCtxt (MxdCtxt), MixedRenderers (MixedRenderers, cell, colHdr, colHdrRowHdr, rowHdr), WidthsPerRow (WsPerR), WidthsPerRowKind (WsPerRK), handleMixedListEvent, mixedTabularList, renderMixedTabularList)
 import Control.Applicative (pure, (<*>), (<|>))
 import Control.Monad (mapM, void)
@@ -88,7 +90,6 @@ import Data.Text qualified as Text
 import Data.Text.Encoding qualified as TE
 import Data.Time (FormatTime, TimeLocale, UTCTime, defaultTimeLocale, getCurrentTime)
 import Data.Time.Format (formatTime)
-import Data.Vector qualified as V
 import Data.Version (showVersion)
 import Data.Word (Word64)
 import Graphics.Vty (Event (EvKey), Key (KBS, KChar, KEnter, KEsc), black, blue, bold, brightBlue, white, withForeColor, yellow)
@@ -175,19 +176,13 @@ formatTimeText locale s = pack . formatTime locale s
 binaryToAscii :: BS.ByteString -> Text
 binaryToAscii = TE.decodeASCII . BS.concatMap (\c -> if isAscii (chr (fromIntegral c)) then BS.singleton c else BS8.pack ("0x" <> showHex c ""))
 
+formatTimeDefault :: UTCTime -> Text
+formatTimeDefault = formatTimeText defaultTimeLocale "%Y-%m-%d %H:%M:%s"
+
 brickDraw :: AppState -> [InspectorWidget]
 brickDraw (StreamSelect d) =
   let streamNameToText :: StreamName -> Text
       streamNameToText (StreamName n) = n
-      formatTimeDefault :: UTCTime -> Text
-      formatTimeDefault = formatTimeText defaultTimeLocale "%Y-%m-%d %H:%M:%s"
-      renderCell (LstFcs focused) (MxdCtxt _row (MColC (Ix columnIndex))) streamInfo =
-        (if focused then withAttr inspectorAttrFocusedListItem else id) case columnIndex of
-          0 -> padRight Max (txt (streamInfo ^. siNameL . to streamNameToText)) <+> str " "
-          1 -> padRight Max (txt (streamInfo ^. siSizeL . from _Show . packed)) <+> str " "
-          2 -> padRight Max (txt (if streamInfo ^. siFinishedL then "☑️" else " ")) <+> str " "
-          3 -> padRight Max (txt (formatTimeDefault (streamInfo ^. siCreatedL))) <+> str " "
-          _ -> padRight Max (txt (formatTimeDefault (streamInfo ^. siLastEntryL))) <+> str " "
       colHdr :: MixedColHdr InspectorResourceName ColumnWidths
       colHdr =
         MixedColHdr
@@ -200,6 +195,13 @@ brickDraw (StreamSelect d) =
             widths = \(ColumnWidths w) -> w,
             height = ColHdrH 2
           }
+      renderCell (LstFcs focused) (MxdCtxt _row (MColC (Ix columnIndex))) streamInfo =
+        (if focused then withAttr inspectorAttrFocusedListItem else id) case columnIndex of
+          0 -> padRight Max (txt (streamInfo ^. siNameL . to streamNameToText)) <+> str " "
+          1 -> padRight Max (txt (streamInfo ^. siSizeL . from _Show . packed)) <+> str " "
+          2 -> padRight Max (txt (if streamInfo ^. siFinishedL then "☑️" else " ")) <+> str " "
+          3 -> padRight Max (txt (formatTimeDefault (streamInfo ^. siCreatedL))) <+> str " "
+          _ -> padRight Max (txt (formatTimeDefault (streamInfo ^. siLastEntryL))) <+> str " "
       renderers =
         MixedRenderers
           { cell = renderCell,
@@ -211,26 +213,43 @@ brickDraw (StreamSelect d) =
    in [ withAttr
           inspectorAttrHeaderLine
           ( Widgets.txtWrap
-              ( toText (Seq.length (listElements (d ^. streamSelectListWidgetL . streamListUnderlyingL))) <> " stream(s)"
-              )
+              (toText (Seq.length (listElements (d ^. streamSelectListWidgetL . streamListUnderlyingL))) <> " stream(s)")
           )
           <=> renderedStreamList
           <=> (withAttr inspectorAttrFooterLine (Widgets.txtWrap "[ret] select | [r] reload list | [backspace] back | [esc] exit") <+> withAttr inspectorAttrFooterLine (Widgets.txtWrap (if null (d ^. streamSelectLogMessageL) then "  " else d ^. streamSelectLogMessageL)))
       ]
 brickDraw (MsgSelect d) =
-  let renderListItem :: Bool -> MessageMeta -> InspectorWidget
-      renderListItem isSelected (MessageMeta {messageMetaId = MessageId messageId', messageMetaSize}) =
-        let title = toText messageId' <> " (" <> toText messageMetaSize <> " bytes)"
-         in if isSelected
-              then withAttr inspectorAttrFocusedListItem (Widgets.txtWrap title)
-              else Widgets.txt title
+  let colHdr :: MixedColHdr InspectorResourceName ColumnWidths
+      colHdr =
+        MixedColHdr
+          { draw = \_focused (MColC (Ix columnIdx)) -> withAttr inspectorAttrColumnHeader case columnIdx of
+              0 -> (padRight Max (txt "ID") <+> str " ") <=> hBorder
+              1 -> (padRight Max (txt "Size") <+> str " ") <=> hBorder
+              _ -> (padRight Max (txt "Created") <+> str " ") <=> hBorder,
+            widths = \(ColumnWidths w) -> w,
+            height = ColHdrH 2
+          }
+      renderCell (LstFcs focused) (MxdCtxt _row (MColC (Ix columnIndex))) messageMeta =
+        (if focused then withAttr inspectorAttrFocusedListItem else id)
+          case columnIndex of
+            0 -> padRight Max (txt (toText (messageIdToInt (messageMetaId messageMeta)))) <+> str " "
+            1 -> padRight Max (txt (toText (messageMetaSize messageMeta))) <+> str " "
+            _ -> padRight Max (txt (formatTimeDefault (messageMetaTimestamp messageMeta))) <+> str " "
+      renderers =
+        MixedRenderers
+          { cell = renderCell,
+            rowHdr = Nothing,
+            colHdr = Just colHdr,
+            colHdrRowHdr = Nothing
+          }
       listOrContent =
         case d ^. msgSelectSelectedL of
           Just (_meta, data') ->
             viewport InspectorViewViewport Vertical (txt (binaryToAscii data'))
-          Nothing -> renderList renderListItem True (d ^. msgSelectListWidgetL)
+          Nothing ->
+            renderMixedTabularList renderers (LstFcs True) (d ^. msgSelectListWidgetL)
       headerLine =
-        toText (V.length (d ^. msgSelectListWidgetL . listElementsL))
+        toText (Seq.length (listElements (d ^. msgSelectListWidgetL . msgListUnderlyingL)))
           <> " msg(s)"
           <> maybe "" (\selected -> " | msg " <> toText (selected ^. _1 . to messageMetaId . to messageIdToInt)) (d ^. msgSelectSelectedL)
       footerLineBasic =
@@ -263,6 +282,19 @@ brickChooseCursor _state _locations = Nothing
 formatTime' :: (FormatTime t) => String -> t -> Text
 formatTime' formatString timeValue = pack (formatTime defaultTimeLocale formatString timeValue)
 
+listWidgetFromMsgs :: [MessageMeta] -> MsgListWidget
+listWidgetFromMsgs msgs = mixedTabularList InspectorResourceMsgList (Seq.fromList msgs) (LstItmH 1) widthsPerRowKind widthsPerRow
+  where
+    widthsPerRowKind :: WidthsPerRowKind MessageMeta ColumnWidths
+    widthsPerRowKind = WsPerRK \(AvlW _availableWidths) elements ->
+      ColumnWidths
+        [ ColW (maximumBound 5 ((+ 1) . Text.length . toText . messageIdToInt . messageMetaId <$> elements)),
+          ColW (maximumBound 5 ((+ 1) . Text.length . toText . messageMetaSize <$> elements)),
+          ColW 20
+        ]
+    widthsPerRow :: WidthsPerRow MessageMeta ColumnWidths
+    widthsPerRow = WsPerR \(ColumnWidths columnWidths) _messageMeta -> columnWidths
+
 brickHandleEventStreamList :: BrickEvent InspectorResourceName e -> StreamSelectData -> EventM InspectorResourceName AppState ()
 brickHandleEventStreamList (VtyEvent (EvKey KEsc _)) streamSelectData = do
   liftIO (freeConsumer (streamSelectData ^. streamSelectConsumerL))
@@ -272,8 +304,7 @@ brickHandleEventStreamList (VtyEvent (EvKey KBS _)) streamSelectData = do
   put
     ( Login
         ( LoginData
-            ( mkForm (streamSelectData ^. streamSelectLoginDataL)
-            )
+            (mkForm (streamSelectData ^. streamSelectLoginDataL))
         )
     )
 brickHandleEventStreamList (VtyEvent (EvKey KEnter _)) streamSelectData =
@@ -291,7 +322,7 @@ brickHandleEventStreamList (VtyEvent (EvKey KEnter _)) streamSelectData =
       put
         ( MsgSelect
             ( MsgSelectData
-                { msgSelectListWidget = list InspectorResourceMsgList (V.fromList messages) 1,
+                { msgSelectListWidget = listWidgetFromMsgs messages,
                   msgSelectLogMessage = "[" <> formatTime' "%H:%M:%S" currentTime <> "] loaded",
                   msgSelectPreviousStream = streamSelectData,
                   msgSelectConsumer = consumer,
@@ -362,7 +393,7 @@ brickHandleEventMsgList e@(VtyEvent (EvKey KBS _)) msgSelectData =
 brickHandleEventMsgList (VtyEvent (EvKey KEnter _)) msgSelectData =
   case msgSelectData ^. msgSelectProgramInputL of
     Just programInput -> do
-      case msgSelectData ^? msgSelectListWidgetL . listSelectedElementL of
+      case msgSelectData ^? msgSelectListWidgetL . msgListUnderlyingL . listSelectedElementL of
         Nothing -> pure ()
         Just msg -> do
           tempDir <- liftIO getTemporaryDirectory
@@ -381,7 +412,7 @@ brickHandleEventMsgList (VtyEvent (EvKey KEnter _)) msgSelectData =
           suspendAndResume' (callCommand (Text.unpack (Text.concat (getEditContents programInput)) <> " " <> tempFileName))
           _MsgSelectL . msgSelectProgramInputL .= Nothing
     Nothing ->
-      case msgSelectData ^? msgSelectListWidgetL . listSelectedElementL of
+      case msgSelectData ^? msgSelectListWidgetL . msgListUnderlyingL . listSelectedElementL of
         Nothing -> pure ()
         Just msg -> do
           metaAndData <-
@@ -394,7 +425,7 @@ brickHandleEventMsgList (VtyEvent (EvKey KEnter _)) msgSelectData =
           _MsgSelectL . msgSelectSelectedL .= Just metaAndData
 brickHandleEventMsgList outer@(VtyEvent e) msgSelectData =
   case msgSelectData ^. msgSelectProgramInputL of
-    Nothing -> zoom (_MsgSelectL . msgSelectListWidgetL) (handleListEvent e)
+    Nothing -> zoom (_MsgSelectL . msgSelectListWidgetL . msgListUnderlyingL) (handleListEvent e)
     Just _ -> zoom (_MsgSelectL . msgSelectProgramInputL . _Just) (handleEditorEvent outer)
 brickHandleEventMsgList _event _msgSelectData = pure ()
 
@@ -471,24 +502,23 @@ brickAttrMap _ =
       (editFocusedAttr, black `on` yellow)
     ]
 
-widthsPerRowKind :: WidthsPerRowKind SizedStreamInfo ColumnWidths
-widthsPerRowKind = WsPerRK \(AvlW _availableWidths) elements ->
-  ColumnWidths
-    [ ColW (maximumBound 5 (streamNameLen . view siNameL <$> elements)),
-      ColW (maximumBound 5 (view siSizeL <$> elements)),
-      ColW 6,
-      ColW 20,
-      ColW 20
-    ]
-  where
-    -- messageIdToString (MessageId i) = show i
-    streamNameLen (StreamName n) = Text.length n + 1
-
-widthsPerRow :: WidthsPerRow SizedStreamInfo ColumnWidths
-widthsPerRow = WsPerR \(ColumnWidths columnWidths) _streamInfo -> columnWidths
-
 listWidgetFromStreams :: [SizedStreamInfo] -> StreamListWidget
 listWidgetFromStreams streams = mixedTabularList InspectorResourceStreamList (Seq.fromList streams) (LstItmH 1) widthsPerRowKind widthsPerRow
+  where
+    widthsPerRowKind :: WidthsPerRowKind SizedStreamInfo ColumnWidths
+    widthsPerRowKind = WsPerRK \(AvlW _availableWidths) elements ->
+      ColumnWidths
+        [ ColW (maximumBound 5 (streamNameLen . view siNameL <$> elements)),
+          ColW (maximumBound 5 (view siSizeL <$> elements)),
+          ColW 6,
+          ColW 20,
+          ColW 20
+        ]
+      where
+        -- messageIdToString (MessageId i) = show i
+        streamNameLen (StreamName n) = Text.length n + 1
+    widthsPerRow :: WidthsPerRow SizedStreamInfo ColumnWidths
+    widthsPerRow = WsPerR \(ColumnWidths columnWidths) _streamInfo -> columnWidths
 
 brickStartEvent :: EventM InspectorResourceName AppState ()
 brickStartEvent = pure ()

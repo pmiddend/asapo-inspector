@@ -15,6 +15,8 @@ module AsapoInspector.Types
     streamSelectLogMessageL,
     streamSelectConsumerL,
     streamSelectLoginDataL,
+    MsgListWidget,
+    msgListUnderlyingL,
     MsgSelectData (..),
     msgSelectListWidgetL,
     msgSelectLogMessageL,
@@ -58,7 +60,6 @@ import Data.ByteString qualified as BS
 import Data.Sequence qualified as Seq
 import Data.Text (Text)
 import Data.Time (UTCTime)
-import Data.Vector qualified as V
 import Lens.Micro (Lens', lens)
 import Lens.Micro.Pro (Prism', prism')
 
@@ -137,8 +138,10 @@ streamSelectLoginDataL = lens streamSelectLoginFormData (\s v -> s {streamSelect
 
 type InspectorEditor = Editor Text InspectorResourceName
 
+type MsgListWidget = MixedTabularList InspectorResourceName MessageMeta ColumnWidths
+
 data MsgSelectData = MsgSelectData
-  { msgSelectListWidget :: GenericList InspectorResourceName V.Vector MessageMeta,
+  { msgSelectListWidget :: MsgListWidget,
     msgSelectLogMessage :: Text,
     msgSelectPreviousStream :: StreamSelectData,
     msgSelectConsumer :: Consumer,
@@ -147,8 +150,14 @@ data MsgSelectData = MsgSelectData
     msgSelectProgramInput :: Maybe InspectorEditor
   }
 
-msgSelectListWidgetL :: Lens' MsgSelectData (GenericList InspectorResourceName V.Vector MessageMeta)
+msgSelectListWidgetL :: Lens' MsgSelectData MsgListWidget
 msgSelectListWidgetL = lens msgSelectListWidget (\s v -> s {msgSelectListWidget = v})
+
+msgListUnderlyingL :: Lens' MsgListWidget (GenericList InspectorResourceName Seq.Seq MessageMeta)
+msgListUnderlyingL = lens getter setter
+  where
+    getter MixedTabularList {list} = list
+    setter s newList = s {list = newList}
 
 msgSelectLogMessageL :: Lens' MsgSelectData Text
 msgSelectLogMessageL = lens msgSelectLogMessage (\s v -> s {msgSelectLogMessage = v})
